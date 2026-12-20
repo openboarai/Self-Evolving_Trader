@@ -176,6 +176,7 @@
       m15c.setData(m);
       m15e.setData(d.m15.filter(b => b.ema20 != null).map(b => ({ time: b.time, value: b.ema20 })));
       lastM15Len = m.length; lastM15T = lastT;
+      overlayKey = "";
       barTimes = new Set(m.map(b => b.time));
       lastH1Len = d.h1.length;
       lastM15Bars = d.m15; lastH1Bars = d.h1;
@@ -258,6 +259,7 @@
       else if (st.action === "auto_exit") ev.push({ t: st.t, type: "exit", text: st.outcome || "出场" });
     }
     chartEvents = ev;
+    overlayData = JSON.stringify([ev, curPlan?.upper_band, curPlan?.lower_band, curPlan?.upper, curPlan?.lower]);
     const markers = ev.filter(e => barTimes.has(e.t)).map(e => ({
       time: e.t,
       position: e.type === "order" ? (e.side === "buy" ? "belowBar" : "aboveBar") : "aboveBar",
@@ -272,8 +274,22 @@
   /* ---------- 覆盖层：区间带 + 事件竖线 ---------- */
   const ov = $("m15Overlay"), octx = ov?.getContext("2d");
   let curPlan = null;
+  const chartFrame = document.documentElement.classList.contains("remote")
+    ? callback => setTimeout(() => requestAnimationFrame(callback), 100)
+    : callback => requestAnimationFrame(callback);
+  let overlayKey = "", overlayData = "";
   function drawOverlay() {
+    chartFrame(drawOverlay);
+    const ts = m15.timeScale();
     const box = ov.getBoundingClientRect(), dpr = devicePixelRatio || 1;
+    const key = [box.width, box.height, dpr, overlayData, !!curPlan,
+      m15.priceScale("right").width(), ts.height(),
+      ts.logicalToCoordinate(0), ts.logicalToCoordinate(1),
+      curPlan && m15c.priceToCoordinate(curPlan.upper),
+      curPlan && m15c.priceToCoordinate(curPlan.lower),
+      lastBarT, lastM15Len].join("|");
+    if (key === overlayKey) return;
+    overlayKey = key;
     if (ov.width !== Math.round(box.width * dpr) || ov.height !== Math.round(box.height * dpr)) {
       ov.width = Math.round(box.width * dpr); ov.height = Math.round(box.height * dpr);
     }
@@ -320,9 +336,8 @@
       octx.globalAlpha = 1;
     }
     octx.restore();
-    requestAnimationFrame(drawOverlay);
   }
-  if (!focusMode) requestAnimationFrame(drawOverlay);
+  if (!focusMode) chartFrame(drawOverlay);
 
   /* ---------- 挂单热力图 + 成交量分布（画在 K 线下面，K 线透明所以能透出来） ---------- */
   const hv = $("m15Heat"), hctx = hv?.getContext("2d");
@@ -395,7 +410,7 @@
   }
 
   function drawHeat() {
-    requestAnimationFrame(drawHeat);
+    chartFrame(drawHeat);
     const box = hv.getBoundingClientRect(), dpr = devicePixelRatio || 1;
     const W = Math.round(box.width * dpr), H = Math.round(box.height * dpr);
     const ts = m15.timeScale();
@@ -454,7 +469,7 @@
     }
     hctx.restore();
   }
-  if (!focusMode) { requestAnimationFrame(drawHeat); applyHeatToggle(); }
+  if (!focusMode) { chartFrame(drawHeat); applyHeatToggle(); }
 
   /* ---------------- 状态 ---------------- */
   let lastPrice = null, S = null;
@@ -931,23 +946,38 @@
     if (d.done) g.done = true;
     return g;
   }
-  function feedSeg(g, r, c) { g.rRaw += r; g.cRaw += c; }
+  let typePending = false;
+  function queueType() {
+    if (typePending) return;
+    typePending = true;
+    requestAnimationFrame(typeLoop);
+  }
+  function feedSeg(g, r, c) { queueType(); g.rRaw += r; g.cRaw += c; }
 
   // 打字机：每帧把显示长度往真实长度推进，积压越多推得越快
   function typeLoop() {
+    typePending = false;
     for (const g of segs.values()) {
       const rTarget = g.rRaw.length;
+      const active = g === liveSeg;
+      if (g.settled && g.renderedR === rTarget && g.chipSig === g.cRaw.length &&
+          g.wasDone === g.done && g.wasActive === active) continue;
+      g.wasDone = g.done;
+      g.wasActive = active;
       if (g.rShown < rTarget) {
         g.rShown = Math.min(rTarget, g.rShown + Math.max(2, Math.ceil((rTarget - g.rShown) / 10)));
       }
-      if (g.rShown > 0) {
+      if (g.rShown > 0 && g.renderedR !== g.rShown) {
         g.think.style.display = "";
         g.thinkTxt.textContent = g.rRaw.slice(Math.max(0, g.rShown - 900), g.rShown);
         g.thinkTxt.classList.toggle("long", g.thinkTxt.scrollHeight > g.thinkTxt.clientHeight + 2);
         g.thinkTxt.scrollTop = g.thinkTxt.scrollHeight;
       }
+      g.renderedR = g.rShown;
       const reason = partialStr(g.cRaw, "reason") ?? "";
       if (g.aShown < reason.length) g.aShown = Math.min(reason.length, g.aShown + Math.max(1, Math.ceil((reason.length - g.aShown) / 14)));
+      g.settled = g.rShown >= rTarget && g.aShown >= reason.length;
+      if (!g.settled) queueType();
       const shown = reason.slice(0, g.aShown);
       const live = !g.done || g.aShown < reason.length;
       const caret = live && g === liveSeg ? '<span class="caret"></span>' : "";
@@ -957,11 +987,9 @@
       if (sig !== g.chipSig) { g.chipSig = sig; const ch = chipsHtml(g.cRaw, g.phase); if (g.chips.__h !== ch) { g.chips.innerHTML = ch; g.chips.__h = ch; } }
     }
     if (streamAtBottom) pane.scrollTop = pane.scrollHeight;
-    requestAnimationFrame(typeLoop);
   }
-  requestAnimationFrame(typeLoop);
 
-  function setLive(on) { $("streamBox").classList.toggle("live", on); }
+  function setLive(on) { queueType(); $("streamBox").classList.toggle("live", on); }
 
   function connectStream() {
     stream?.close();

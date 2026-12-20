@@ -2,6 +2,7 @@
    参考 AlphaMaster bg.js。尊重 prefers-reduced-motion，页面隐藏时暂停。 */
 (() => {
   "use strict";
+  if (document.documentElement.classList.contains("remote")) return;
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const nC = document.getElementById("neuralCanvas");
   const gC = document.getElementById("glyphCanvas");
@@ -42,6 +43,7 @@
     for (const c of [nC, gC]) { c.width = W * DPR; c.height = H * DPR; c.style.width = W + "px"; c.style.height = H + "px"; }
     n.setTransform(DPR, 0, 0, DPR, 0, 0); g.setTransform(DPR, 0, 0, DPR, 0, 0);
     build();
+    if (reduce) { drawGlyphs(16, 0, 0); drawNeural(16, performance.now(), 0, 0); }
   }
 
   const LINK = 160, LINK2 = LINK * LINK;
@@ -125,10 +127,10 @@
   addEventListener("pointermove", e => { mouse.tx = e.clientX / W; mouse.ty = e.clientY / H; }, { passive: true });
   addEventListener("resize", () => { clearTimeout(window.__bgR); window.__bgR = setTimeout(resize, 150); });
   document.addEventListener("visibilitychange", () => {
+    if (reduce) return;
     if (document.hidden) running = false;
     else if (!running) { running = true; last = performance.now(); requestAnimationFrame(frame); }
   });
   resize();
-  if (reduce) { drawGlyphs(16, 0, 0); drawNeural(16, performance.now(), 0, 0); }
-  else requestAnimationFrame(frame);
+  if (!reduce) requestAnimationFrame(frame);
 })();

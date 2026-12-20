@@ -59,7 +59,7 @@ button { font: inherit; color: inherit; }
   background-size: 55% 55%, 50% 50%, 60% 60%;
   background-position: 12% 8%, 88% 20%, 50% 100%;
   background-repeat: no-repeat; filter: blur(40px); opacity: .7;
-  animation: aurora 26s ease-in-out infinite alternate;
+  animation: none;
 }
 @keyframes aurora {
   0% { background-position: 12% 8%, 88% 20%, 50% 100%; }
@@ -77,7 +77,7 @@ button { font: inherit; color: inherit; }
 .bg-scan {
   position: absolute; inset: 0; z-index: 4; opacity: .35; mix-blend-mode: overlay;
   background: repeating-linear-gradient(to bottom, rgba(255,255,255,.015) 0, rgba(255,255,255,.015) 1px, transparent 1px, transparent 4px);
-  animation: scan 8s linear infinite;
+  animation: none;
 }
 @keyframes scan { to { background-position: 0 400px; } }
 .bg-vignette { position: absolute; inset: 0; z-index: 5; background: radial-gradient(ellipse 100% 100% at 50% 40%, transparent 55%, rgba(3,4,10,.72) 100%); }
@@ -200,7 +200,7 @@ button { font: inherit; color: inherit; }
 .countdown { display: flex; align-items: center; gap: 8px; }
 .cd-ring { width: 40px; height: 40px; transform: rotate(-90deg); }
 .cd-track { fill: none; stroke: rgba(120,190,235,.14); stroke-width: 3; }
-.cd-prog { fill: none; stroke: url(#none); stroke: var(--accent); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 119.4; stroke-dashoffset: 119.4; transition: stroke-dashoffset .9s linear; filter: drop-shadow(0 0 4px rgba(94,234,212,.7)); }
+.cd-prog { fill: none; stroke: url(#none); stroke: var(--accent); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 119.4; stroke-dashoffset: 119.4;  filter: drop-shadow(0 0 4px rgba(94,234,212,.7)); }
 .cd-text { display: flex; flex-direction: column; line-height: 1.1; }
 .cd-num { font: 700 18px var(--mono); white-space: nowrap; }
 .cd-label { font-size: 10px; color: var(--muted); letter-spacing: .1em; white-space: nowrap; }

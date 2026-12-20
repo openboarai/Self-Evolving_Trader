@@ -20,6 +20,7 @@ from starlette.concurrency import run_in_threadpool
 
 from sim import config as C
 from sim.config import CYCLES
+from web.okx import router as okx_router
 from web.card_browser import browse_cards
 from web.live import LiveEngine, saved_market
 
@@ -31,6 +32,7 @@ PORT = 8777
 RUN_ID = uuid4().hex
 
 app = FastAPI(title="Self-Evolving Trader Live")
+app.include_router(okx_router)
 manager = None
 if C.MULTI_MARKET_ENABLED:
     from web.markets import MarketManager
@@ -43,6 +45,8 @@ else:
 @app.on_event("startup")
 def _start():
     import threading
+    from web.paper import monitor
+    threading.Thread(target=monitor, daemon=True).start()
     threading.Thread(target=(manager or engine).start, daemon=True).start()
 
 
