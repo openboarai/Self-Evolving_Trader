@@ -4,6 +4,7 @@
   const status = $("okStatus"), form = $("spot"), side = $("direction"), margin = $("marginMode");
   const allow = $("allowLive"), keys = ["okKey","okSecret","okPhrase"].map($);
   $("main").append($("focusLayout").content);
+  $("side").prepend($("accountBoard"));
   $("side").prepend($("strategyHead"));
   $("tabs").setAttribute("aria-label", "AI 策略");
   for (const name of ["exchange","settings"]) {
@@ -24,10 +25,49 @@
   const session = env => sessionStorage.getItem("okxSession."+env) || "";
   const vaultKey = env => "okxVault."+env;
   let storageVersion = 0;
+  const snapshots = {}, checks = {demo:0,live:0};
+  function paintValue(env) {
+    const snap = snapshots[env], el = $(env+"Value");
+    el.textContent = snap || (env === "paper" ? "权益未更新" : $(env+"Access").textContent);
+    el.title = snap ? "账户权益快照 · "+snap : el.textContent;
+  }
+  async function checkAccess(env) {
+    const token = ++checks[env];
+    let state;
+    try {
+      state = await send({mode:env,action:"storage",instrument:"BTC-USDT"},AbortSignal.timeout(4500));
+    } catch { state = null; }
+    if (token !== checks[env]) return;
+    const valid = state && !state.error && typeof state.saved === "boolean";
+    if (!valid || !state.authorized) {
+      delete snapshots[env];
+      if (valid && session(env) && !busy && mode.value === env && desk !== "settings") {
+        sessionStorage.removeItem("okxSession."+env);
+        allow.checked = false;
+        reset();
+        if (desk === "exchange") showKeys();
+        report("授权已失效，请重新连接该账户。");
+      }
+    }
+    $(env+"Access").textContent = !valid ? "状态未知" : state.authorized ? "已连接" :
+      state.saved ? "待连接" : localStorage.getItem(vaultKey(env)) ? "待迁移" : "未配置";
+    if (env === "demo") $("demoLine").textContent = !valid ? "跟单未知" :
+      state.following ? "跟单已开启" : "跟单关闭";
+    paintValue(env);
+  }
+  function refreshAccess() {
+    if (!document.hidden) ["demo","live"].forEach(checkAccess);
+  }
+  refreshAccess();
+  setInterval(refreshAccess,15000);
+  document.addEventListener("visibilitychange",refreshAccess);
   async function showKeys() {
     const env = mode.value, version = ++storageVersion;
+    for (const id of ["demo","live"]) $(id+"Keys").setAttribute("aria-pressed",String(id===env));
     $("keyTitle").textContent = label(mode)+" · API 连接与权限";
-    $("legacyKeys").hidden = true;
+    $("legacyImport").hidden = true;
+    $("legacyPassword").value = "";
+    $("unlockKeys").hidden = $("saveKeys").hidden = true;
     $("demoFollow").hidden = live();
     $("keyState").textContent = "正在检查 NAS 存储…";
     try {
@@ -35,11 +75,13 @@
       if (version !== storageVersion || mode.value !== env) return;
       const legacy = localStorage.getItem(vaultKey(env));
       $("keyState").textContent = state.error ? "NAS 密钥存储不可用，请检查主密钥与目录权限" :
-        state.saved ? "NAS 已加密保存 · "+(state.authorized ? "当前页面已解锁" : "输入管理口令解锁网页操作") :
-        legacy ? "检测到浏览器副本 · 输入旧口令并解锁即可迁移" : "NAS 尚未保存此环境的密钥";
-      $("legacyKeys").hidden = state.saved || !localStorage.getItem("okxVault");
+        state.saved ? "NAS 已加密保存 · "+(state.authorized ? "当前页面已连接" : "填写原有三项 OKX 凭据连接") :
+        legacy ? "检测到浏览器副本 · 输入旧副本口令即可迁移" : "NAS 尚未保存此环境的密钥";
+      $("legacyImport").hidden = state.saved || !(legacy || localStorage.getItem("okxVault"));
+      $("unlockKeys").hidden = !state.saved || state.authorized;
+      $("saveKeys").hidden = state.saved && !state.authorized;
       if (!state.authorized && env === "demo") $("autoState").textContent = state.following ?
-        "后台跟单已开启 · 解锁查看详情" : "跟单未运行 · 解锁查看详情";
+        "后台跟单已开启 · 连接查看详情" : "跟单未运行 · 连接查看详情";
     } catch { $("keyState").textContent = "无法读取 NAS 存储状态"; }
   }
   function report(message) { status.textContent = message; }
@@ -53,8 +95,11 @@
     const res = await fetch("/api/okx", {signal,method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({...body,revision:session(body.mode)})});
     const data = await res.json();
-    if (res.status === 403 && data.detail?.includes?.("当前标签页"))
+    if (res.status === 403 && data.detail?.includes?.("当前标签页")) {
       sessionStorage.removeItem("okxSession."+body.mode);
+      delete snapshots[body.mode];
+      checkAccess(body.mode);
+    }
     if (!res.ok) throw Error(typeof data.detail === "string" ? data.detail : "请检查输入的数值和范围");
     return data;
   }
@@ -62,7 +107,7 @@
     pending = null;
     $("verify").value = "";
     $("review").hidden = true;
-    root.querySelector(".exchange-grid").inert = false;
+    $("accountList").inert = root.querySelector(".exchange-grid").inert = false;
     $("paperControls").inert = root.querySelector("header").inert = false;
   }
   function review(text, real, execute) {
@@ -70,7 +115,7 @@
     $("summary").textContent = text;
     $("verify").hidden = !real;
     $("review").hidden = false;
-    root.querySelector(".exchange-grid").inert = true;
+    $("accountList").inert = root.querySelector(".exchange-grid").inert = true;
     $("paperControls").inert = root.querySelector("header").inert = true;
     $("review").scrollIntoView({block:"nearest"});
     $(real ? "verify" : "decline").focus();
@@ -117,10 +162,10 @@
     reset();
   };
   mode.onchange = () => {
+    $("legacyPassword").value = "";
     keys.forEach(x => x.value = "");
-    $("vaultPassword").value = "";
     allow.checked = false; reset(); showKeys();
-    if (paper() || session(mode.value)) request("account"); else report("请在交易所页保存或解锁当前环境的密钥。"); };
+    if (paper() || session(mode.value)) request("account"); else report("请在交易所页保存或连接当前账户。"); };
   pair.oninput = allow.onchange = $("maxOrder").oninput = $("maxLev").oninput = reset;
   function row(id,text) {
     const div = document.createElement("div");
@@ -132,6 +177,12 @@
   function render(data, instrument, background=false) {
     enabled = desk !== "exchange" && data.enabled && (!live() || allow.checked);
     $("asOf").textContent = label(mode) + " · " + new Date().toLocaleTimeString();
+    const env = mode.value;
+    snapshots[env] = data.equity != null && Number.isFinite(+data.equity)
+      ? "权益 " + Number(data.equity).toLocaleString("en-US",{maximumFractionDigits:2}) +
+        (paper() ? " USDT" : " USD") + " · " + new Date().toLocaleTimeString("zh-CN",{hour12:false})
+      : "";
+    paintValue(env);
     const metrics = document.createElement("div");
     metrics.className = "metrics";
     $("balances").replaceChildren(metrics);
@@ -202,14 +253,19 @@
     if (busy) return;
     const env = mode.value;
     const body = {action,mode:env,instrument:"BTC-USDT",persist:env !== "paper"};
-    if (action === "save") body.keys = keys.map(x => x.value);
-    if (["save","unlock"].includes(action)) body.password = $("vaultPassword").value;
-    $("vaultPassword").value = "";
-    if (action === "unlock") {
-      body.token = localStorage.getItem(legacy ? "okxVault" : vaultKey(env));
+    if (action === "save" || (action === "unlock" && !legacy)) {
+      body.keys = keys.map(x => x.value.trim());
+      if (!body.keys.every(Boolean)) return report("请填写 API Key、Secret Key 和 Passphrase。");
+    }
+    if (action === "unlock" && legacy) {
+      body.password = $("legacyPassword").value;
+      $("legacyPassword").value = "";
+
+      body.token = localStorage.getItem(localStorage.getItem(vaultKey(env)) ? vaultKey(env) : "okxVault");
       body.token ||= "";
     }
     if (action === "reset") Object.assign(body,{instrument:pair.value.trim().toUpperCase(),capital:+$("capital").value,leverage:+$("paperLev").value});
+    $("legacyPassword").value = "";
     keys.forEach(x => x.value = "");
     allow.checked = false;
     reset();
@@ -218,10 +274,13 @@
     try {
       const result = await send(body);
       if (["save","unlock","clear"].includes(action)) {
+        delete snapshots[env];
         sessionStorage.setItem("okxSession."+env,result.revision);
+        checkAccess(env);
+        const scoped = localStorage.getItem(vaultKey(env));
         if (result.saved) localStorage.removeItem(vaultKey(env));
         if (action === "clear") localStorage.removeItem(vaultKey(env));
-        if (legacy && result.saved) localStorage.removeItem("okxVault");
+        if (legacy && !scoped && result.saved) localStorage.removeItem("okxVault");
         if (env === "demo") $("autoState").textContent = result.revision ? "正在读取跟单状态…" : "等待连接";
         showKeys();
       }
@@ -229,18 +288,32 @@
         render(await send({...body,action:"account"}),pair.value);
       }
       report(action === "probe" ? label(mode)+" · "+result.message :
-        {save:"已加密保存至 NAS，请检测当前环境",unlock:"NAS 密钥已解锁，请刷新账户",clear:"密钥已清除",reset:"本地模拟已重置"}[action]);
+        {save:"已加密保存至 NAS，请检测当前环境",unlock:"NAS 密钥已连接，请刷新账户",clear:"密钥已清除",reset:"本地模拟已重置"}[action]);
     } catch(e) { report(e.message); } finally { lock(false); }
   }
   $("saveKeys").onclick = () => configure("save");
   $("probeKeys").onclick = () => configure("probe");
   $("unlockKeys").onclick = () => configure("unlock");
-  $("demoKeys").onclick = () => { mode.value="demo"; mode.onchange(); };
-  $("liveKeys").onclick = () => { mode.value="live"; mode.onchange(); };
+  function canLeaveKeys() {
+    return desk !== "exchange" || (!keys.some(x => x.value) && !$("legacyPassword").value) ||
+      window.confirm("切换将清空未提交的凭据。继续切换？");
+  }
+  $("accountBoard").onclick = e => {
+    const env = e.target.closest("button")?.dataset.env;
+    if (!env || busy || pending) return;
+    const target = env === "paper" ? "paper" : "exchange";
+    if (desk !== target) $("deskTabs").querySelector('[data-tab="'+target+'"]').click();
+    if (desk !== target) return;
+    if (mode.value !== env) $(env+"Keys").click();
+    $("deskBody").scrollTop = 0;
+    $("tradingDesk").scrollIntoView({block:"nearest"});
+  };
+  $("demoKeys").onclick = () => { if (!live() || !canLeaveKeys()) return; mode.value="demo"; mode.onchange(); };
+  $("liveKeys").onclick = () => { if (live() || !canLeaveKeys()) return; mode.value="live"; mode.onchange(); };
   $("legacyKeys").onclick = () => review("确认旧密钥属于"+label(mode)+"？导入会覆盖该环境副本并移除旧版副本。",false,()=>configure("unlock",true));
   $("clearKeys").onclick = () => review("删除 NAS 上"+label(mode)+"的密钥和本浏览器副本？已有委托和仓位仍有效。",false,()=>{
     if (session(mode.value)) configure("clear");
-    else report("请先解锁对应环境再清除密钥");
+    else report("请先连接对应账户再清除密钥");
   });
   let checking = false;
   async function follow(action) {
@@ -251,7 +324,7 @@
       const data = await send({action,mode:"demo",instrument:"BTC-USDT-SWAP"});
       $("autoState").textContent = data.status;
     } catch(e) { $("autoState").textContent = e.message; if (action !== "status") report(e.message); }
-    finally { if (action === "status") checking = false; else lock(false); }
+    finally { if (action === "status") checking = false; else { lock(false); checkAccess("demo"); } }
   }
   $("autoStart").onclick = () => {
     if (mode.value !== "demo" || pair.value !== "BTC-USDT-SWAP" || product.value !== "swap")
@@ -270,6 +343,7 @@
       else el.removeAttribute("aria-checked");
       el.textContent = known ? (on ? "已开启" : id === "paperMatch" ? "已暂停" : "已关闭") : "未知";
     }
+    $("paperLine").textContent = !known ? "状态未知" : paused ? "撮合暂停" : running ? "跟单已开启" : "跟单关闭";
     $("paperBadge").dataset.state = !known ? "unknown" : running ? "on" : "off";
     $("paperBadge").textContent = "本地跟单 · "+(!known ? "未知" : running ? "已开启" : "已关闭")
       + (known && paused ? " ｜ 撮合暂停" : "");
@@ -315,7 +389,13 @@
       const data = await send({mode:"paper",action:"account",instrument}, AbortSignal.timeout(4500));
       if (desk === "paper" && enabled && !busy && !pending && pair.value === instrument)
         render(data,instrument,true);
-    } catch { if (desk === "paper") $("asOf").textContent = "账户数据未更新"; }
+    } catch {
+      if (desk === "paper" && !busy && pair.value === instrument) {
+        delete snapshots.paper;
+        paintValue("paper");
+        $("asOf").textContent = "账户数据未更新";
+      }
+    }
   }
   setInterval(()=>{ follow("status"); paperControl("status"); refreshPaper(); },5000);
   window.addEventListener("focus",()=>paperControl("status"));
@@ -363,6 +443,9 @@
       render(data,body.instrument);
       report(receipt+(paper() ? "" : desk === "exchange" ? "账户已刷新 · 只读查询" : enabled ? "账户已刷新，委托前请核对环境和产品。" : "实盘只读，开启交易后请重新刷新。"));
     } catch(e) {
+      delete snapshots[body.mode]; paintValue(body.mode);
+      $("balances").textContent = "无法获取当前账户权益与持仓，请重新刷新。";
+      $("asOf").textContent = "账户数据未更新";
       report(receipt+e.message+(body.action === "account" || paper() ? "" : " 请先核对交易所订单，避免重复操作。"));
     } finally { lock(false); }
   }
@@ -376,6 +459,10 @@
   // Keep account data and order review together while a request is outstanding.
   $("deskTabs").addEventListener("click", e => {
     const tab = e.target.closest(".tab");
+    if (tab && tab.dataset.tab !== desk && !busy && !canLeaveKeys()) {
+      e.stopImmediatePropagation();
+      return;
+    }
     if (busy && tab && tab.dataset.tab !== desk) {
       e.stopImmediatePropagation();
       report("正在处理账户请求，请稍候再切换。");
@@ -385,10 +472,10 @@
     const tab = e.target.closest(".tab");
     if (!tab || tab.dataset.tab === desk) return;
     dismiss();
+    $("legacyPassword").value = "";
     keys.forEach(x => x.value = "");
     allow.checked = false;
     desk = tab.dataset.tab;
-    $("vaultPassword").value = "";
     if (!desks[desk]) {
       reset();
       return;
@@ -398,7 +485,9 @@
     paperOption.remove();
     if (local) mode.add(paperOption);
     mode.value = local ? "paper" : "demo";
-    mode.hidden = local;
+    mode.hidden = local || account;
+    $("accountList").hidden = !account;
+    if (account) refreshAccess();
     $("paperControls").hidden = !local;
     $("connection").hidden = !account;
     $("okKeys").open = account;
@@ -408,7 +497,7 @@
     reset();
     if (local) paperControl("status");
     if (local && pair.value.trim()) request("account");
-    else if (!local && !session(mode.value)) report("请在交易所页保存或解锁当前环境的密钥。");
+    else if (!local && !session(mode.value)) report("请在交易所页保存或连接当前账户。");
   });
   product.value = "swap";
   pair.value = "BTC-USDT-SWAP";

@@ -166,3 +166,23 @@ def test_pause_prevents_local_restart(sandbox):
     assert paper.read()["paused"] and not paper.read()["follow"]["enabled"]
     paper.restore(engine)
     assert paper.follower is None and len(threads) == 1
+
+
+def test_nas_credentials_without_admin_password(sandbox):
+    keys = ["test-key", "test-secret", "test-passphrase"]
+    first = api("save", persist=True, keys=keys)
+    assert first["saved"] and not first["token"]
+    assert "token" not in store.load("demo")
+    okx.sessions.clear()
+    okx.stored.clear()
+    okx.restore_service(sandbox[0])
+    for action, args in [("unlock", {"keys": keys[:2]+["wrong"]}),
+                         ("unlock", {"token": okx.vault("example-password", keys=keys), "password": "example-password"}),
+                         ("save", {"keys": keys}), ("clear", {})]:
+        with pytest.raises(HTTPException):
+            api(action, **args)
+    current = api("unlock", keys=keys)["revision"]
+    assert current != first["revision"]
+    assert api("storage", revision=current)["authorized"]
+    api("clear", revision=current)
+    assert store.load("demo") is None

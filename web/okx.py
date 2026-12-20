@@ -41,7 +41,7 @@ def restore_service(engine):
             try:
                 record = okx_store.load(mode)
                 if record:
-                    stored[mode] = record["token"]
+                    stored[mode] = record.get("token", "")
                     sessions[mode] = (tuple(record["keys"]), uuid4().hex)
             except Exception:
                 store_errors.add(mode)
@@ -203,9 +203,13 @@ def private_action(a, engine=None):
     if a.action in ("save", "clear", "unlock"):
         keys = tuple(x.strip() for x in a.keys or [])
         if a.mode in stored and a.action == "save" and revision != a.revision:
-            raise HTTPException(403, "请先用口令解锁 NAS 密钥，再更换")
+            raise HTTPException(403, "请先用原有三项 OKX 凭据连接账户，再更换")
+        if a.action == "unlock" and a.mode in stored and keys:
+            if not credentials or not hmac.compare_digest(json.dumps(keys), json.dumps(credentials)):
+                raise HTTPException(403, "三项凭据与该环境保存的账户不匹配")
+            return {"configured": True, "revision": revision, "token": "", "saved": True}
         if a.action == "unlock":
-            token = stored.get(a.mode) or a.token
+            token = stored.get(a.mode, a.token)
             if not token:
                 raise HTTPException(400, "当前环境没有加密副本")
             keys = vault(a.password, token=token)
@@ -220,10 +224,6 @@ def private_action(a, engine=None):
                 x and x.isascii() and x.isprintable() and len(x) <= 256 for x in keys)):
             raise HTTPException(400, "请完整填写三项密钥")
         persist = a.persist or a.mode in stored
-        if persist and a.action == "save" and a.password in keys:
-            raise HTTPException(400, "请使用独立的 NAS 管理口令")
-        if persist and a.action != "clear" and len(a.password) < 12:
-            raise HTTPException(400, "NAS 加密保存需要至少 12 位独立管理口令")
         token = vault(a.password, keys=(a.mode, *keys)) if a.action != "clear" and a.password else ""
         if persist:
             try:
@@ -231,7 +231,7 @@ def private_action(a, engine=None):
                     okx_store.remove(a.mode)
                     stored.pop(a.mode, None)
                 elif a.action == "save" or a.mode not in stored:
-                    okx_store.write(a.mode, {"keys": keys, "token": token})
+                    okx_store.write(a.mode, {"keys": keys, **({"token": token} if token else {})})
                     stored[a.mode] = token
             except Exception:
                 raise HTTPException(503, "NAS 加密存储失败，请检查目录权限或主密钥") from None

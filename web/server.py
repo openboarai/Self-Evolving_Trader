@@ -103,8 +103,8 @@ def focus():
     html = html.replace('href="/focus">专注模式', 'href="/">返回看盘')
     html = html.replace("<!-- focus-nav -->", '<button class="tab" data-tab="exchange">交易所</button>')
     html = html.replace("<!-- focus-page -->", (STATIC / "exchange.html").read_text(encoding="utf-8"))
-    html = html.replace("</head>", '<link rel="stylesheet" href="/static/exchange.css?v=1"></head>')
-    html = html.replace("</body>", '<script src="/static/okx.js?v=5"></script></body>')
+    html = html.replace("</head>", '<link rel="stylesheet" href="/static/exchange.css?v=2"></head>')
+    html = html.replace("</body>", '<script src="/static/okx.js?v=7"></script></body>')
     return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
 

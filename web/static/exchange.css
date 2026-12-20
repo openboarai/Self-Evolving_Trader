@@ -129,3 +129,18 @@
   .focus .top-right>* {justify-self:center}
   .focus .ticker {justify-content:center}
 }
+#accountBoard,#accountList {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;flex:none}
+#accountBoard {margin:8px 14px 0}
+#accountList {grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:14px}
+#accountBoard button,#ok #accountList button {--tone:#76dfc8;display:grid;align-content:start;gap:4px;min-width:0;text-align:left;border:1px solid #2a3b50;border-radius:12px;background:linear-gradient(115deg,#152537,#0f1927);padding:10px 12px;color:#e8effb;font:13px/1.4 system-ui;cursor:pointer}
+#accountBoard [data-env=demo],#ok #accountList [data-env=demo] {--tone:#aabaff}
+#accountBoard [data-env=live],#ok #accountList [data-env=live] {--tone:#ffb68f;background:linear-gradient(115deg,#2b2024,#191b28)}
+#accountBoard button:hover,#ok #accountList button:hover,#ok #accountList [aria-pressed=true] {border-color:var(--tone)}
+#ok #accountList [aria-pressed=true] b:after {content:"✓";float:right;color:var(--tone)}
+#accountBoard span,#accountList span {color:var(--tone)}
+#accountBoard small,#ok #accountList small {font:12px/1.45 system-ui;color:#afc0d4;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+@container (max-width:440px) {
+ #accountBoard {margin:6px 6px 0;gap:4px}
+ #accountBoard button,#ok #accountList button {padding:7px;font-size:12px}
+ #accountBoard small {font-size:11px}
+}

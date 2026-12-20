@@ -1,5 +1,10 @@
 <template id="focusLayout">
   <div class="workspace-head" id="strategyHead"><strong>AI 策略</strong><a href="#tradingDesk">交易面板 ↓</a></div>
+  <div id="accountBoard" aria-label="交易环境概览">
+    <button data-env="paper"><b>本地模拟</b><span id="paperLine">读取中</span><small id="paperValue">等待刷新</small></button>
+    <button data-env="demo"><b>OKX 模拟</b><span id="demoLine">读取中</span><small id="demoValue">等待刷新</small></button>
+    <button data-env="live"><b>OKX 实盘</b><span id="liveLine">仅手动交易</span><small id="liveValue">等待刷新</small></button>
+  </div>
   <aside class="panel side" id="tradingDesk" aria-label="交易与设置">
     <div class="workspace-head"><strong>交易与设置</strong>
       <button id="paperBadge" title="查看本地模拟">本地跟单 · 读取中</button>
@@ -27,6 +32,10 @@
     </div>
     <div id="paperState" role="status">正在读取服务状态…</div>
   </section>
+  <div id="accountList" hidden aria-label="选择 OKX 账户">
+    <button id="demoKeys" data-env="demo"><b>OKX 模拟</b><span id="demoAccess">读取中</span><small>模拟资金 · 支持 AI 跟单</small></button>
+    <button id="liveKeys" data-env="live"><b>OKX 实盘</b><span id="liveAccess">读取中</span><small>真实资金 · 仅手动交易</small></button>
+  </div>
   <header>
     <strong id="deskTitle">OKX 账户</strong>
     <select id="environment" aria-label="交易环境"><option value="demo">OKX 官方模拟</option><option value="live">OKX 实盘 · 真实资金</option></select>
@@ -56,17 +65,16 @@
       <section id="connection">
         <details id="okKeys">
           <summary id="keyTitle">API 连接与权限</summary>
-          <footer><button id="demoKeys">官方模拟 API</button><button id="liveKeys">实盘 API</button></footer>
+
           <p id="keyState"></p>
-          <p>两个环境分别加密保存在 NAS。重启后后台自动恢复，网页管理需要口令。旧浏览器副本首次解锁会迁移至 NAS。仅在可信内网使用，勿授权提现。</p>
+          <p>两个环境分别加密保存在 NAS。后台重启后自动恢复。新标签页或服务重启后，填写原有三项 OKX 凭据并点击「连接已存账户」。仅在可信内网使用，勿授权提现。</p>
           <div class="fields">
             <label>API Key<input type="password" autocomplete="new-password" id="okKey"></label>
             <label>Secret Key<input type="password" autocomplete="new-password" id="okSecret"></label>
             <label>Passphrase<input type="password" autocomplete="new-password" id="okPhrase"></label>
-            <label>NAS 管理口令（至少 12 位，与 Passphrase 不同）<input type="password" autocomplete="new-password" id="vaultPassword" maxlength="256"></label>
           </div>
-          <footer><button id="saveKeys">加密保存到 NAS</button><button id="unlockKeys">解锁管理</button><button id="probeKeys">检测当前环境</button><button id="clearKeys">清除密钥</button></footer>
-          <button id="legacyKeys" hidden>将旧版加密副本导入当前环境</button>
+          <footer><button id="saveKeys">加密保存到 NAS</button><button id="unlockKeys">连接已存账户</button><button id="probeKeys">检测当前环境</button><button id="clearKeys">清除密钥</button></footer>
+          <div id="legacyImport" hidden><label>旧浏览器副本口令<input type="password" autocomplete="off" id="legacyPassword"></label><button id="legacyKeys">导入旧浏览器副本</button></div>
         </details>
         <div id="demoFollow">
         <h3>AI 跟单 · 仅 OKX 官方模拟</h3>

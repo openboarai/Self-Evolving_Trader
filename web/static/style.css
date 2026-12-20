@@ -544,3 +544,8 @@ details.blk pre { margin: 0; padding: 10px; max-height: 420px; overflow: auto; w
   .focus .tab svg { display:none; }
   .focus .tab { letter-spacing:0; }
 }
+.settings-nav {display:flex;gap:5px;padding:4px;background:#0b1421;border:1px solid #273648;border-radius:12px;flex:none}
+.settings-nav button {flex:1;cursor:pointer;color:#a9bbcf;background:transparent;border:0;border-radius:8px;padding:8px 0;font:600 13px system-ui}
+.settings-nav button:hover {color:white}
+.settings-nav button[aria-pressed=true] {background:#193b40;color:#80ead6}
+#tab-settings > .card[hidden] {display:none}

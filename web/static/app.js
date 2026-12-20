@@ -1300,6 +1300,7 @@
     if (base.value && CFG.model?.has_key) button.click();
   }
 
+  let settingsGroup = "";
   async function loadSettings(config) {
     const current = view;
     const cfg = config || await readView('/api/config');
@@ -1324,7 +1325,7 @@
     const symbolOptions = CFG.presets.map(x => `<option value="${esc(x)}"></option>`).join("");
     $("tab-settings").innerHTML = `
       ${activeId ? `<div class="set-hint">当前市场：${esc(sourceNames[CFG.source] || CFG.source)} · ${esc(CFG.symbol)} · ${esc(CFG.interval)}。品种和周期设置只修改此市场。</div>` : ''}
-      <div class="card"><div class="card-h"><span class="card-t">ASSIST · AI 辅助数据</span>
+      <div data-group="策略" class="card"><div data-group="策略" class="card-h"><span class="card-t">ASSIST · AI 辅助数据</span>
         <span class="muted small">仅币安可用</span></div>
         <div class="settings-item">
           <div class="set-row"><label>用订单流/期权数据辅助Ai判断</label>
@@ -1338,7 +1339,7 @@
         </div>
       </div>
 
-      <div class="card"><div class="card-h"><span class="card-t">SOURCE · 数据源</span></div>
+      <div data-group="行情" class="card"><div data-group="行情" class="card-h"><span class="card-t">SOURCE · 数据源</span></div>
         <div class="set-row"><label for="setSource">数据源</label><select class="sel source-control" id="setSource">${sa}</select></div>
         <div class="set-hint">${sourceHint}</div>
         ${isBinance ? `<div class="set-row settings-actions">
@@ -1346,7 +1347,7 @@
           <a class="icon-btn source-control source-register" href="/static/binance-guide/index.html" target="_blank" rel="noopener noreferrer">注册币安账户</a>
         </div>` : ""}</div>
 
-      <div class="card"><div class="card-h"><span class="card-t">MARKET · 品种与周期</span></div>
+      <div data-group="行情" class="card"><div data-group="行情" class="card-h"><span class="card-t">MARKET · 品种与周期</span></div>
         <form class="set-row" id="symbolForm">
           <label for="setSym">品种</label>
           <input class="txt" id="setSym" list="symbolOptions" maxlength="${isBinance ? 20 : 64}" autocomplete="off" spellcheck="false" required style="flex:1;min-width:0">
@@ -1357,13 +1358,13 @@
         <div class="set-row"><label>大周期</label><span class="set-val" id="setHigh">${CFG.high_interval}（自动）</span></div>
         <div class="set-hint settings-footer">可选常用品种，也可手动${symbolHint}切换市场会结束当前模拟局。「应用并决策」可在等待区间时提前决策，通过校验后创建模拟挂单，后续触价才成交。暂停、跳过或本根已处理时不重复执行。</div></div>
 
-      <div class="card experience-cards"><div class="card-h"><span class="card-t">CARDS · 经验卡库</span>
+      <div data-group="策略" class="card experience-cards"><div data-group="策略" class="card-h"><span class="card-t">CARDS · 经验卡库</span>
         <button type="button" class="icon-btn" id="refreshCards">刷新</button></div>
         <div id="cardsSummary" class="cards-summary" role="status">正在读取经验卡…</div>
         <button type="button" class="support-btn" id="supportAuthor">支持作者 · 获取完整经验库</button>
       </div>
 
-      <div class="card"><div class="card-h"><span class="card-t">MODEL · 模型</span>
+      <div data-group="模型" class="card"><div data-group="模型" class="card-h"><span class="card-t">MODEL · 模型</span>
         <span class="muted small">${CFG.model && CFG.model.is_custom ? "自定义" : "默认网关"}</span></div>
         <div class="set-row"><label>API URL</label>
           <input class="txt w" id="setBase" placeholder="https://.../v1" value="${esc(CFG.model ? CFG.model.base : "")}"></div>
@@ -1384,7 +1385,7 @@
             <svg viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></svg>保存模型</button></div>
         <div class="set-hint settings-footer">填写 API 基础地址，不带 /chat/completions；留空使用默认接口。切换地址时请填写对应的 Key。Key 仅保存在本地，保存后下次调用生效。</div></div>
 
-      <div class="card"><div class="card-h"><span class="card-t">RULES · 规则参数</span></div>
+      <div data-group="策略" class="card"><div data-group="策略" class="card-h"><span class="card-t">RULES · 规则参数</span></div>
         <div class="settings-item">
           <div class="set-row"><label>TP1 最小盈利</label>
             <div class="stepper"><button data-f="min_tp1_atr" data-d="-0.5">−</button>
@@ -1408,13 +1409,13 @@
         </div>
       </div>
 
-      <div class="card"><div class="card-h"><span class="card-t">CHART · 图上显示</span></div>
+      <div data-group="图表" class="card"><div data-group="图表" class="card-h"><span class="card-t">CHART · 图上显示</span></div>
         <div class="set-row"><label>副图显示</label>
           <select class="sel w" id="setSub">
             <option value="vol">成交量</option><option value="htf">大周期 K 线</option></select></div>
         <div class="set-hint">主图下面那一格。默认成交量；也可以换成大周期（${CFG.high_interval}）K 线看大方向。只改显示，不影响 AI。</div></div>
 
-      <div class="card"><div class="card-h"><span class="card-t">CHART · 图上叠加</span><span class="muted small">仅币安可用</span></div>
+      <div data-group="图表" class="card"><div data-group="图表" class="card-h"><span class="card-t">CHART · 图上叠加</span><span class="muted small">仅币安可用</span></div>
         <div class="settings-item">
           <div class="set-row"><label for="setHeat">挂单热力图</label>
             <label class="switch"><input type="checkbox" id="setHeat" aria-describedby="setHeatHint" ${isBinance && showHeat ? "checked" : ""} ${auxDisabled}><span class="slider"></span></label></div>
@@ -1433,7 +1434,7 @@
           <div id="traceBody" class="muted small" style="margin-top:8px">点"加载"查看</div></div>
       </details>
 
-      <div class="card"><div class="card-h"><span class="card-t">飞书通知</span>
+      <div data-group="通知" class="card"><div data-group="通知" class="card-h"><span class="card-t">飞书通知</span>
         <span class="muted small" id="feishuStatus">${CFG.feishu_configured ? "已配置" : "未配置"}</span></div>
         <div class="set-row"><label for="setFeishu">Webhook URL</label>
           <input class="txt w" id="setFeishu" type="password" autocomplete="off" spellcheck="false"
@@ -1516,6 +1517,25 @@
     } else {
       bindChartSettings();
     }
+    const settings = $("tab-settings");
+    const cards = [...settings.querySelectorAll(":scope > [data-group]")];
+    const groups = ["行情","模型","策略","图表","通知"].filter(g => cards.some(c => c.dataset.group === g));
+    const nav = document.createElement("nav");
+    nav.className = "settings-nav";
+    nav.setAttribute("aria-label","设置分类");
+    function selectGroup(group) {
+      settingsGroup = group;
+      for (const card of cards) card.hidden = card.dataset.group !== group;
+      for (const btn of nav.children) btn.setAttribute("aria-pressed",String(btn.textContent === group));
+    }
+    for (const group of groups) {
+      const btn = document.createElement("button");
+      btn.textContent = group;
+      btn.onclick = () => selectGroup(group);
+      nav.append(btn);
+    }
+    settings.prepend(nav);
+    selectGroup(groups.includes(settingsGroup) ? settingsGroup : focusMode ? "模型" : "行情");
     bindModelList();
 
     function bindChartSettings() {
