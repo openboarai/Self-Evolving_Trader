@@ -1,5 +1,3 @@
-.focus .tabs {grid-template-columns:repeat(8,minmax(0,1fr))}
-.focus .tab-thumb {width:calc((100% - 8px)/8)}
 #ok {--edge:#273646;--muted:#94a9bd;--mint:#64dfc7;color:#e1eaf6;font:14px/1.55 system-ui;overflow-wrap:anywhere}
 #ok [hidden]{display:none!important}
 #ok header,#ok footer,#ok h3,#ok #review {display:flex;align-items:center;flex-wrap:wrap;gap:10px}
@@ -47,9 +45,87 @@
 #ok #connection .fields {display:grid;gap:12px;margin-top:14px}
 #ok #submitSpot {min-height:44px}
 #ok #resetPaper {color:#ffb49d;border-color:#754b42;background:transparent}
-@media(max-width:850px){
- .focus .tabs {grid-template-columns:repeat(4,minmax(0,1fr));row-gap:3px}
- .focus .tab-thumb,.focus .tabs svg {display:none}
- .focus .tabs .tab.active {background:#153639;border-radius:8px;color:#64dfc7}
- .focus .tabs .tab {min-height:35px}
+
+/* Two independently scrolling panes in focus mode. */
+.focus .app {max-width:2040px;padding:14px 18px;gap:12px}
+.focus .main {grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);gap:14px;grid-template-rows:minmax(0,1fr)}
+.focus .main>.side {min-width:0;container-type:inline-size}
+.focus .workspace-head {display:flex;align-items:center;justify-content:space-between;min-height:52px;padding:12px 18px 4px;gap:8px}
+.focus .workspace-head strong {display:flex;align-items:center;gap:10px;font-size:17px;letter-spacing:.04em;color:#edf5ff}
+.focus .workspace-head strong::before {content:"";width:4px;height:16px;border-radius:4px;background:#9cabff}
+.focus #tradingDesk strong::before {background:#64dfc7}
+.focus .workspace-head a {display:none;color:#80dece;text-decoration:none;font-size:13px}
+.focus #paperBadge {font:600 12px/1.5 system-ui;display:flex;align-items:center;gap:8px;cursor:pointer;padding:5px 12px;border:1px solid #334358;border-radius:18px;background:#111d2a;color:#c1cedc}
+.focus #paperBadge:before {content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.focus #paperBadge[data-state=on] {color:#6ce9ca;background:#0f302f;border-color:#23665e}
+.focus #paperBadge[data-state=unknown] {color:#f3c77a}
+.focus .main .tabs {grid-template-columns:repeat(4,minmax(0,1fr));margin:10px 14px 14px}
+.focus .main .tab-thumb {width:calc((100% - 8px)/4)}
+.focus .main .tab {min-width:0;min-height:38px;font-size:14px;gap:6px;white-space:nowrap}
+.focus #side .tab-thumb {background:linear-gradient(180deg,#242d50,#172034);border-color:#435584}
+.focus #side .tab.active {color:#d6deff}
+.focus #side #tab-decision.active {display:block}
+.focus #side .stream-box {position:relative;height:auto;max-height:none;margin-top:14px}
+.focus #side .stream-pane {max-height:50dvh}
+.focus #side #recordRows {grid-template-columns:minmax(0,1fr)}
+.focus #ok #paperControls {padding:2px 16px 0;background:linear-gradient(110deg,#11222d,#0d1724);border-color:#284552;margin-bottom:16px}
+#ok .switch-row {display:flex;justify-content:space-between;align-items:center;gap:10px;padding:13px 0}
+#ok .switch-row + .switch-row,#ok #paperState {border-top:1px solid #263c4a}
+#ok .switch-row b {font-size:15px}
+#ok .switch-row small {display:block;margin-top:2px}
+#ok #paperState {padding:9px 0;color:#b2c7db;font-size:13px}
+#ok [role=switch] {display:flex;flex:none;align-items:center;gap:10px;position:relative;background:transparent;border:0;font-size:13px;font-weight:600;color:#b6c4d6;padding:10px 0 10px 8px}
+#ok [role=switch]::after {content:"";width:44px;height:24px;border-radius:20px;background:#40536a}
+#ok [role=switch]::before {content:"";position:absolute;right:23px;width:18px;height:18px;border-radius:50%;background:#f3f7ff;transition:right .2s}
+#ok [role=switch][aria-checked=true] {color:#69eccd}
+#ok [role=switch][aria-checked=true]::after {background:#26c6a5}
+#ok [role=switch][aria-checked=true]::before {right:3px;background:#072725}
+#ok [role=switch]:focus-visible,.focus #paperBadge:focus-visible {outline:2px solid #68e0c8;outline-offset:3px}
+#ok #review {position:sticky;top:0;z-index:3;background:#141f2d}
+#ok header strong {font-size:16px}
+#ok header {gap:8px}
+#ok header #pair {min-width:0;flex:1 1 136px}
+#ok .metrics {grid-template-columns:repeat(auto-fit,minmax(96px,1fr))}
+#ok #paperSettings {margin-top:0}
+@container (max-width:720px) {
+  #ok .exchange-grid {grid-template-columns:minmax(0,1fr);gap:0}
+  #ok header strong {flex-basis:100%}
+  #ok .fields {flex-wrap:wrap}
+  #ok .fields label {flex-basis:115px}
+  .focus .main .tab svg {display:none}
+  .focus .main .tab {font-size:13px}
+}
+@container (min-width:855px) {
+  .focus #side #tab-decision.active {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .focus #side .stream-box {position:sticky;top:0;margin:0}
+  .focus #side .stream-pane {max-height:calc(100dvh - 310px)}
+}
+@media(max-width:1390px) {
+  .focus .brand {display:none}
+  .focus .topbar {gap:8px;padding:10px 16px}
+  .focus .top-right {gap:8px}
+}
+@media(max-width:960px) {
+  body.focus {overflow:auto;height:auto}
+  .focus .app {height:auto;min-height:100dvh;padding:8px}
+  .focus .main {display:flex;flex-direction:column}
+  .focus .main>.side {flex:none;width:100%;height:80dvh;min-height:390px}
+  .focus #side {height:58dvh;min-height:300px}
+  .focus .workspace-head a {display:inline}
+  .focus .main .tabs {margin:6px 8px 10px}
+  .focus .workspace-head {padding:8px 12px 2px;min-height:42px}
+  .focus .workspace-head strong {font-size:15px}
+  .focus .topbar {flex-wrap:wrap;gap:8px}
+  .focus .top-right {flex-wrap:wrap;justify-content:space-between}
+  .focus .main .tab {font-size:12px;min-height:34px}
+  .focus #ok #paperControls {padding:0 12px}
+  #ok .switch-row small {font-size:12px}
+  #ok header #pair {flex-basis:46%}
+}
+#ok #okStatus:empty {min-height:14px;padding:0}
+#ok #paperState:empty {display:none}
+@media(max-width:540px) {
+  .focus .top-right {display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .focus .top-right>* {justify-self:center}
+  .focus .ticker {justify-content:center}
 }

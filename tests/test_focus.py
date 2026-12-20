@@ -17,6 +17,12 @@ def test_focus_page():
     assert 'id="openOk"' not in page and 'id="accessCode"' not in page
     for tab in ("exchange", "decision", "position", "timeline", "settings"):
         assert f'id="tab-{tab}"' in page
+    for element in ("strategyHead", "tradingDesk", "deskTabs", "paperBadge", "paperControls"):
+        assert f'id="{element}"' in page
+    assert page.index('id="paperControls"') < page.index('id="balances"')
+    for name in ("本地 AI 跟单", "本地撮合"):
+        assert f'aria-label="{name}" disabled' in page
+    assert 'id="tradingDesk"' not in client.get("/").text
 
 
 def test_model_list():

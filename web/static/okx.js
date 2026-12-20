@@ -3,11 +3,17 @@
   const root = $("ok"), mode = $("environment"), product = $("product"), pair = $("pair");
   const status = $("okStatus"), form = $("spot"), side = $("direction"), margin = $("marginMode");
   const allow = $("allowLive"), keys = ["okKey","okSecret","okPhrase"].map($);
-  for (const name of ["decision", "position", "records", "settings"]) {
-    document.querySelector(`[data-tab="${name}"] svg`)?.after("策略");
+  $("main").append($("focusLayout").content);
+  $("side").prepend($("strategyHead"));
+  $("tabs").setAttribute("aria-label", "AI 策略");
+  for (const name of ["exchange","settings"]) {
+    $("deskTabs").append(document.querySelector(`[data-tab="${name}"]`));
   }
-  const exchangeTab = document.querySelector('[data-tab="exchange"]');
-  exchangeTab.before($("tradeTabs").content);
+  for (const name of ["paper","trade","exchange","settings"]) {
+    $("deskBody").append($("tab-"+name));
+  }
+  const paperTab = $("deskTabs").querySelector('[data-tab="paper"]');
+  $("paperBadge").onclick = () => { paperTab.click(); if (desk === "paper") $("deskBody").scrollTop = 0; };
   const paperOption = new Option("本地模拟", "paper");
   let desk = "";
   const paper = () => mode.value === "paper", live = () => mode.value === "live";
@@ -30,9 +36,10 @@
     busy = value;
     root.querySelectorAll("button,input,select").forEach(x => x.disabled = value);
     $("submitSpot").disabled = busy || !enabled;
+    updateSwitches();
   }
-  async function send(body) {
-    const res = await fetch("/api/okx", {method:"POST",headers:{"Content-Type":"application/json"},
+  async function send(body,signal) {
+    const res = await fetch("/api/okx", {signal,method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({...body,revision:session(body.mode)})});
     const data = await res.json();
     if (res.status === 403 && data.detail?.includes?.("当前标签页"))
@@ -45,7 +52,7 @@
     $("verify").value = "";
     $("review").hidden = true;
     root.querySelector(".exchange-grid").inert = false;
-    root.querySelector("header").inert = false;
+    $("paperControls").inert = root.querySelector("header").inert = false;
   }
   function review(text, real, execute) {
     pending = execute;
@@ -53,7 +60,7 @@
     $("verify").hidden = !real;
     $("review").hidden = false;
     root.querySelector(".exchange-grid").inert = true;
-    root.querySelector("header").inert = true;
+    $("paperControls").inert = root.querySelector("header").inert = true;
     $("review").scrollIntoView({block:"nearest"});
     $(real ? "verify" : "decline").focus();
   }
@@ -218,32 +225,56 @@
     review("确认开启 BTC 官方模拟市价跟单？暂停或重启后须自行核对和平仓。",false,()=>follow("start"));
   };
   $("autoStop").onclick = () => follow("stop");
-  let paperVersion = 0;
+  let paperVersion = 0, paperInfo = null;
+  function updateSwitches() {
+    const known = !!paperInfo;
+    const running = paperInfo?.running, paused = paperInfo?.paused;
+    for (const [id, on] of [["paperFollow",running],["paperMatch",!paused]]) {
+      const el = $(id);
+      el.disabled = busy || !known || (id === "paperFollow" && paused);
+      if (known) el.setAttribute("aria-checked",String(on));
+      else el.removeAttribute("aria-checked");
+      el.textContent = known ? (on ? "已开启" : id === "paperMatch" ? "已暂停" : "已关闭") : "未知";
+    }
+    $("paperBadge").dataset.state = !known ? "unknown" : running ? "on" : "off";
+    $("paperBadge").textContent = "本地跟单 · "+(!known ? "未知" : running ? "已开启" : "已关闭")
+      + (known && paused ? " ｜ 撮合暂停" : "");
+    $("paperState").textContent = !known ? "状态读取失败，正在重试…" :
+      paused ? "撮合已暂停。恢复后需单独开启 AI 跟单。" :
+      paperInfo.status === "未开启" ? "仅撮合手动委托，AI 不会在本地账户下单。" : paperInfo.status;
+  }
   async function paperControl(action) {
-    if (desk !== "paper" || (action === "status" && busy)) return;
+    const reading = action === "status";
+    if (!reading && (busy || desk !== "paper")) return;
+    if (reading && busy && desk === "paper") return;
     const version = ++paperVersion;
-    if (action !== "status") lock(true);
+    if (!reading) lock(true);
     try {
-      const data = await send({mode:"paper",action,instrument:"BTC-USDT-SWAP"});
+      const data = await send({mode:"paper",action,instrument:"BTC-USDT-SWAP"},
+        reading ? AbortSignal.timeout(4500) : undefined);
       if (version !== paperVersion) return;
-      $("paperState").textContent = (data.paused ? "撮合暂停" : "撮合开启")+" ｜ "+data.status;
-      $("paperMatch").textContent = data.paused ? "恢复撮合" : "暂停撮合";
-      $("paperMatch").dataset.action = data.paused ? "resume" : "pause";
-      $("paperStart").hidden = data.running || data.paused;
-      $("paperStop").hidden = !data.running;
-      if (action !== "status") report($("paperState").textContent);
-    } catch(e) { report(e.message); }
-    finally { if (action !== "status") lock(false); }
+      if (typeof data.running !== "boolean" || typeof data.paused !== "boolean") throw Error("无法确认模拟状态");
+      paperInfo = data;
+      updateSwitches();
+      if (!reading) report(action === "resume" ? "撮合已恢复" : action === "pause" ? "撮合已暂停" : data.status);
+    } catch(e) {
+      if (version !== paperVersion) return;
+      paperInfo = null; updateSwitches();
+      if (!reading) report(e.message);
+    } finally { if (!reading) lock(false); }
   }
   $("paperMatch").onclick = () => {
-    const action = $("paperMatch").dataset.action;
-    if (action) review(action === "pause" ? "暂停共享账户撮合并停止本地跟单？" : "恢复撮合？已有挂单可能立即成交。",false,()=>paperControl(action));
+    const action = paperInfo.paused ? "resume" : "pause";
+    review(action === "pause" ? "暂停共享账户撮合并停止本地跟单？" : "恢复撮合？已有挂单可能立即成交。",false,()=>paperControl(action));
   };
-  $("paperStart").onclick = () => review("开启本地 BTC 永续模拟跟单？关闭页面后继续，停止不会平仓。",false,()=>{
-    product.value="swap"; pair.value="BTC-USDT-SWAP"; reset(); paperControl("start");
-  });
-  $("paperStop").onclick = () => paperControl("stop");
+  $("paperFollow").onclick = () => {
+    if (paperInfo.running) return paperControl("stop");
+    review("开启本地 BTC 永续模拟跟单？关闭页面后继续，停止不会平仓。",false,()=>{
+      product.value="swap"; pair.value="BTC-USDT-SWAP"; reset(); paperControl("start");
+    });
+  };
   setInterval(()=>{ follow("status"); paperControl("status"); },5000);
+  window.addEventListener("focus",()=>paperControl("status"));
   $("resetPaper").onclick = () => review("清空共享本地模拟账户的全部持仓、挂单与成交记录，重置为 "+$("capital").value+" USDT，"+$("paperLev").value+" 倍杠杆？",false,()=>configure("reset"));
   function request(action,order_id="",description="") {
     if (busy) return;
@@ -286,7 +317,7 @@
       }
       const data = await send({...body,action:"account"});
       render(data,body.instrument);
-      report(receipt+(desk === "exchange" ? "账户已刷新 · 只读查询" : enabled ? "账户已刷新，委托前请核对环境和产品。" : "实盘只读，开启交易后请重新刷新。"));
+      report(receipt+(paper() ? "" : desk === "exchange" ? "账户已刷新 · 只读查询" : enabled ? "账户已刷新，委托前请核对环境和产品。" : "实盘只读，开启交易后请重新刷新。"));
     } catch(e) {
       report(receipt+e.message+(body.action === "account" || paper() ? "" : " 请先核对交易所订单，避免重复操作。"));
     } finally { lock(false); }
@@ -294,19 +325,19 @@
   $("refreshOk").onclick = () => request("account");
   form.onsubmit = e => { e.preventDefault(); request("place"); };
   const desks = {
-    paper: ["本地模拟", "共享模拟账户 · 使用 OKX 公开行情撮合，与策略持仓独立，无需 API 密钥。"],
+    paper: ["本地模拟", "共享模拟账户 · 使用 OKX 公开行情，无需 API 密钥。"],
     trade: ["手动交易", "仅执行手动委托。请先在交易所页配置密钥，核对环境与产品后刷新账户。"],
     exchange: ["OKX 账户", "管理 API 连接，查询余额与持仓。请前往手动交易页下单或撤单。"]
   };
   // Keep account data and order review together while a request is outstanding.
-  $("tabs").addEventListener("click", e => {
+  $("deskTabs").addEventListener("click", e => {
     const tab = e.target.closest(".tab");
     if (busy && tab && tab.dataset.tab !== desk) {
       e.stopImmediatePropagation();
       report("正在处理账户请求，请稍候再切换。");
     }
   }, true);
-  $("tabs").addEventListener("click", e => {
+  $("deskTabs").addEventListener("click", e => {
     const tab = e.target.closest(".tab");
     if (!tab || tab.dataset.tab === desk) return;
     dismiss();
@@ -324,6 +355,7 @@
     if (local) mode.add(paperOption);
     mode.value = local ? "paper" : "demo";
     mode.hidden = local;
+    $("paperControls").hidden = !local;
     $("connection").hidden = !account;
     $("okKeys").open = account;
     if (account) showKeys();
@@ -334,5 +366,7 @@
     if (local && pair.value.trim()) request("account");
     else if (!local && !session(mode.value)) report("请先在交易所页应用对应环境的 API 密钥。");
   });
-  reset();
+  product.value = "swap";
+  pair.value = "BTC-USDT-SWAP";
+  paperTab.click();
 })();

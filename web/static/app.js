@@ -1639,13 +1639,17 @@
   }
 
   /* ---------------- 交互 ---------------- */
-  $("tabs").addEventListener("click", e => {
+  $("main").addEventListener("click", e => {
     const b = e.target.closest(".tab"); if (!b) return;
-    const tabs = [...document.querySelectorAll(".tab")];
+    const nav = b.closest(".tabs");
+    if (!nav) return;
+    const body = nav.parentElement.querySelector(".tab-body");
+    const tabs = [...nav.querySelectorAll(".tab")];
     tabs.forEach(x => x.classList.toggle("active", x === b));
-    $("tabThumb").style.transform = `translateX(${tabs.indexOf(b) * 100}%)`;
-    document.querySelectorAll(".tab-page").forEach(x => x.classList.toggle("active", x.id === "tab-" + b.dataset.tab));
-    document.querySelector(".tab-body").scrollTop = 0;
+    const thumb = nav.querySelector(".tab-thumb");
+    if (thumb) thumb.style.transform = `translateX(${tabs.indexOf(b) * 100}%)`;
+    body.querySelectorAll(".tab-page").forEach(x => x.classList.toggle("active", x.id === "tab-" + b.dataset.tab));
+    body.scrollTop = 0;
     if (b.dataset.tab === "records") loadRecords();
     if (b.dataset.tab === "settings") loadSettings();
   });
