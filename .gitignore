@@ -59,3 +59,4 @@ sim/backtest_exit.py
 
 /data/okx-access.txt
 /data/okx-paper.*
+/data/okx-proxy.txt

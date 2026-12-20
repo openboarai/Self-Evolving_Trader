@@ -146,6 +146,9 @@
     if (busy) return;
     const body = {action,mode:"paper",instrument:"BTC-USDT"};
     if (action === "save") body.keys = keys.map(x => x.value);
+    if (["save","unlock"].includes(action)) body.password = $("vaultPassword").value;
+    $("vaultPassword").value = "";
+    if (action === "unlock") body.token = localStorage.getItem("okxVault") || "";
     if (action === "reset") Object.assign(body,{instrument:pair.value.trim().toUpperCase(),capital:+$("capital").value,leverage:+$("paperLev").value});
     keys.forEach(x => x.value = "");
     allow.checked = false;
@@ -154,20 +157,41 @@
     report("正在处理…");
     try {
       const result = await send(body);
-      if (action === "save" || action === "clear") {
+      if (["save","unlock","clear"].includes(action)) {
         revision = result.revision;
         sessionStorage.setItem("okxSession",revision);
+        if (result.token) localStorage.setItem("okxVault",result.token);
+        else if (action !== "unlock") localStorage.removeItem("okxVault");
+        $("autoState").textContent = "未开启";
       }
       if (action === "reset") {
         render(await send({...body,action:"account"}),pair.value);
       }
       report(action === "probe" ? "实盘：" + result.live + " ｜ 官方模拟：" + result.demo :
-        {save:"密钥已应用，请检测双环境或刷新账户",clear:"密钥已清除",reset:"本地模拟已重置"}[action]);
+        {save:result.token ? "密钥已应用并在此浏览器加密保存" : "密钥仅在内存中生效",unlock:"已解锁，请刷新账户",clear:"密钥已清除",reset:"本地模拟已重置"}[action]);
     } catch(e) { report(e.message); } finally { lock(false); }
   }
   $("saveKeys").onclick = () => configure("save");
   $("probeKeys").onclick = () => configure("probe");
-  $("clearKeys").onclick = () => review("清除服务内存中的密钥？已提交的委托仍有效。",false,()=>configure("clear"));
+  $("unlockKeys").onclick = () => configure("unlock");
+  $("clearKeys").onclick = () => review("清除此浏览器加密副本及当前会话密钥？跟单将停止，委托和仓位仍有效。",false,()=>{
+    localStorage.removeItem("okxVault");
+    if (revision) configure("clear"); else report("已删除浏览器副本");
+  });
+  async function follow(action) {
+    if (action === "status" && (busy || !revision || desk !== "exchange")) return;
+    try {
+      const data = await send({action,mode:"demo",instrument:"BTC-USDT-SWAP"});
+      $("autoState").textContent = data.status;
+    } catch(e) { $("autoState").textContent = e.message; }
+  }
+  $("autoStart").onclick = () => {
+    if (mode.value !== "demo" || pair.value !== "BTC-USDT-SWAP" || product.value !== "swap")
+      return report("请选择 OKX 官方模拟、永续合约、BTC-USDT-SWAP");
+    review("确认开启 BTC 官方模拟市价跟单？暂停或重启后须自行核对和平仓。",false,()=>follow("start"));
+  };
+  $("autoStop").onclick = () => follow("stop");
+  setInterval(()=>follow("status"),5000);
   $("resetPaper").onclick = () => review("清空共享本地模拟账户的全部持仓、挂单与成交记录，重置为 "+$("capital").value+" USDT，"+$("paperLev").value+" 倍杠杆？",false,()=>configure("reset"));
   function request(action,order_id="",description="") {
     if (busy) return;
@@ -237,6 +261,7 @@
     keys.forEach(x => x.value = "");
     allow.checked = false;
     desk = tab.dataset.tab;
+    $("vaultPassword").value = "";
     if (!desks[desk]) {
       reset();
       return;

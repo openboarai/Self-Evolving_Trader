@@ -7,6 +7,7 @@ from pathlib import Path
 from functools import lru_cache
 
 import httpx
+from web.okx_network import okx_options
 from fastapi import HTTPException
 
 FILE = Path(os.getenv("LOCALAPPDATA") or Path.home()) / "SelfEvolvingTrader" / "paper.json"
@@ -17,7 +18,7 @@ lock = threading.RLock()
 
 def public(path):
     try:
-        r = httpx.get("https://www.okx.com/api/v5/" + path, timeout=5)
+        r = httpx.get("https://www.okx.com/api/v5/" + path, timeout=5, **okx_options())
         r.raise_for_status()
         return r.json()["data"][0]
     except (httpx.HTTPError, ValueError, IndexError, KeyError, TypeError):

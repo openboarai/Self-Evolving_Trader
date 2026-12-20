@@ -35,14 +35,19 @@
       <section id="connection">
         <details id="okKeys">
           <summary>API 连接与权限</summary>
-          <p>单组密钥，仅在当前服务内存中生效。请使用可信网络，勿授权提现。实盘与官方模拟的权限分别检测。</p>
+          <p>默认仅存服务内存。填写独立口令后，应用密钥会在此浏览器保存加密副本。重启后仅输入口令即可解锁。请使用可信网络，勿授权提现。</p>
           <div class="fields">
             <label>API Key<input type="password" autocomplete="new-password" id="okKey"></label>
             <label>Secret Key<input type="password" autocomplete="new-password" id="okSecret"></label>
             <label>Passphrase<input type="password" autocomplete="new-password" id="okPhrase"></label>
+            <label>本地解锁口令（可选，至少 12 位）<input type="password" autocomplete="new-password" id="vaultPassword" maxlength="256"></label>
           </div>
-          <footer><button id="saveKeys">应用密钥</button><button id="probeKeys">检测双环境</button><button id="clearKeys">清除密钥</button></footer>
+          <footer><button id="saveKeys">应用密钥</button><button id="unlockKeys">解锁</button><button id="probeKeys">检测双环境</button><button id="clearKeys">清除密钥</button></footer>
         </details>
+        <h3>AI 跟单 · 仅 OKX 官方模拟</h3>
+        <p>币安 BTCUSDT 合约策略 → BTC-USDT-SWAP 单向逐仓。新仓市价 0.02 张，跟随减半、平仓。关闭页面后继续运行。停止、断线或切换策略不会自动平仓。</p>
+        <p id="autoState">等待连接</p>
+        <footer><button id="autoStart">开启模拟跟单</button><button id="autoStop">停止跟单</button></footer>
       </section>
       <section id="liveSwitch" hidden>
         <h3>实盘风控 <label><input type="checkbox" id="allowLive"> 允许实盘交易</label></h3>

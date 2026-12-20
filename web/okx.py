@@ -4,6 +4,8 @@ import hashlib
 import hmac
 import json
 import threading
+import socket
+import ssl
 from ipaddress import ip_address
 from decimal import Decimal
 from web.paper import paper, unit
@@ -13,6 +15,9 @@ from typing import Literal
 from uuid import uuid4
 
 import httpx
+from web.okx_network import okx_options
+from web import okx_auto
+from web.okx_vault import vault
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
@@ -26,7 +31,10 @@ revision = uuid4().hex
 
 class Action(BaseModel):
     mode: Literal["demo", "live", "paper"]
-    action: Literal["account", "place", "cancel", "reset", "save", "clear", "probe"]
+    action: Literal["account", "place", "cancel", "reset", "save", "clear", "probe",
+                    "unlock", "start", "stop", "status"]
+    password: str = Field(default="", max_length=256)
+    token: str = Field(default="", max_length=4096)
     keys: list[str] | None = None
     capital: int = Field(default=100000, ge=1, le=1000000000)
     leverage: int = Field(default=5, ge=1, le=125)
@@ -57,11 +65,29 @@ def exchange(mode, path, payload=None):
                "OK-ACCESS-TIMESTAMP": stamp, "Content-Type": "application/json",
                "OK-ACCESS-SIGN": base64.b64encode(signature).decode(),
                "x-simulated-trading": "1" if mode == "demo" else "0"}
+    return request_rows(method, path, body, headers)
+
+
+@router.get("/connectivity")
+def connectivity(response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    rows = request_rows("GET", "/api/v5/public/time", "", {})
+    return {"serverTime": rows[0].get("ts")}
+
+
+def request_rows(method, path, body, headers):
+    label = path.split("?")[0].rsplit("/", 1)[-1]
+    warning = "，请核对交易所订单记录后再操作" if method == "POST" else ""
+    res = None
     try:
         res = httpx.request(method, "https://www.okx.com" + path, content=body,
-                            headers=headers, timeout=10, follow_redirects=False)
+                            headers=headers, timeout=10, follow_redirects=False, **okx_options())
         data = res.json()
+        if not isinstance(data, dict) or not data.get("code"):
+            raise ValueError()
         rows = data.get("data") or []
+        if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+            raise ValueError()
         first = rows[0] if rows else {}
         if not res.is_success or data.get("code") != "0" or first.get("sCode", "0") != "0":
             code = first.get("sCode") or data.get("code")
@@ -69,8 +95,24 @@ def exchange(mode, path, payload=None):
         if not rows and "orders-pending" not in path and "/account/positions?" not in path:
             raise ValueError()
         return rows
-    except (httpx.HTTPError, ValueError, AttributeError, TypeError, KeyError):
-        raise HTTPException(502, "OKX 响应异常，请核对交易所订单记录后再操作") from None
+    except httpx.TimeoutException as exc:
+        reason = "连接超时" if isinstance(exc, httpx.ConnectTimeout) else "请求超时"
+    except httpx.HTTPError as exc:
+        reason = f"网络请求失败 ({type(exc).__name__})"
+        cause = exc
+        while cause:
+            if isinstance(cause, socket.gaierror):
+                reason = "DNS 解析失败"
+                break
+            if isinstance(cause, ssl.SSLError):
+                reason = "TLS 握手或证书验证失败"
+                break
+            cause = cause.__cause__ or cause.__context__
+    except (ValueError, AttributeError, TypeError, KeyError):
+        reason = "响应格式异常或缺少数据"
+        if res is not None:
+            reason += f" (HTTP {res.status_code})"
+    raise HTTPException(502, f"OKX {label} {reason}{warning}") from None
 
 
 def contract_fields(a, position_mode):
@@ -115,22 +157,39 @@ def console(a: Action, request: Request, response: Response):
     if a.action == "reset":
         raise HTTPException(400, "仅支持重置本地模拟")
     with guard:
-        return private_action(a)
+        return private_action(a, getattr(request.app.state, "okx_engine", None))
 
 
-def private_action(a):
+def private_action(a, engine=None):
     global credentials, revision
-    if a.action != "save" and (not credentials or not hmac.compare_digest(
+    if a.action not in ("save", "unlock") and (not credentials or not hmac.compare_digest(
             a.revision.encode(), revision.encode())):
         raise HTTPException(403, "请在当前标签页配置 API，或重新应用密钥")
-    if a.action in ("save", "clear"):
+    if a.action in ("save", "clear", "unlock"):
         keys = tuple(x.strip() for x in a.keys or [])
-        if a.action == "save" and (len(keys) != 3 or not all(
+        if a.action == "unlock":
+            keys = vault(a.password, token=a.token)
+        if okx_auto.binding and a.revision != revision and keys != credentials:
+            raise HTTPException(409, "请先在原标签页停止跟单或解锁原密钥")
+        if a.action != "clear" and (len(keys) != 3 or not all(
                 x and x.isascii() and x.isprintable() and len(x) <= 256 for x in keys)):
             raise HTTPException(400, "请完整填写三项密钥")
-        credentials = keys if a.action == "save" else ()
+        token = vault(a.password, keys=keys) if a.action == "save" and a.password else ""
+        okx_auto.stop("未开启")
+        credentials = keys if a.action != "clear" else ()
         revision = uuid4().hex
-        return {"configured": bool(credentials), "revision": revision if credentials else ""}
+        return {"configured": bool(credentials), "revision": revision if credentials else "", "token": token}
+
+    if a.action in ("start", "stop", "status"):
+        if a.action == "start":
+            if a.mode != "demo" or a.instrument != okx_auto.instrument or engine is None:
+                raise HTTPException(409, "仅支持单市场 BTC-USDT-SWAP 官方模拟")
+            okx_auto.start(engine, exchange, guard)
+        elif a.action == "stop":
+            okx_auto.stop()
+        return {"status": okx_auto.status, "running": bool(okx_auto.binding)}
+    if okx_auto.binding and a.mode == "demo" and a.action in ("place", "cancel"):
+        raise HTTPException(409, "请先停止模拟跟单")
 
     if a.action == "probe":
         result = {}

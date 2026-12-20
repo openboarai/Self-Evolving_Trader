@@ -83,3 +83,71 @@ def test_paper(monkeypatch, tmp_path):
     paper.match(b, a.instrument, tick)
     assert b["cash"] == 100001
     assert not b["orders"] and not b["positions"]
+
+def test_okx_diagnostics(monkeypatch):
+    import pytest
+    from fastapi import HTTPException, Response
+
+    def timeout(*args, **kwargs):
+        raise httpx.ConnectTimeout("sensitive")
+
+    monkeypatch.setattr(httpx, "request", timeout)
+    for method in ("GET", "POST"):
+        with pytest.raises(HTTPException) as error:
+            okx.request_rows(method, "/api/v5/account/balance", "", {})
+        detail = error.value.detail
+        assert "balance 连接超时" in detail and "sensitive" not in detail
+        assert ("核对" in detail) == (method == "POST")
+
+    monkeypatch.setattr(httpx, "request", lambda *a, **kw: httpx.Response(403, text="<html>"))
+    with pytest.raises(HTTPException) as error:
+        okx.connectivity(Response())
+    assert "HTTP 403" in error.value.detail
+
+
+def test_vault():
+    import pytest
+    pytest.importorskip("Cryptodome")
+    keys = ("example-key", "example-secret", "phrase")
+    token = okx.vault("example-password", keys=keys)
+    assert keys[0] not in token
+    assert okx.vault("example-password", token=token) == keys
+    with pytest.raises(okx.HTTPException):
+        okx.vault("other-password", token=token)
+
+
+def test_auto_demo(monkeypatch):
+    from web import okx_auto as auto
+    from types import SimpleNamespace as Obj
+    import threading
+    import time
+    pos = Obj(side="buy", half_closed=False)
+    engine = Obj(lock=threading.Lock(), source="binance", symbol="BTCUSDT", interval="1m",
+                 paused=False, switch_req=None, queue=[], forming={"time": time.time()}, tf_sec=60,
+                 runner=Obj(done=False, state=Obj(position=pos)))
+    monkeypatch.setattr(auto, "target", 0)
+    monkeypatch.setattr(auto, "status", "")
+    monkeypatch.setattr(auto.time, "sleep", lambda _: None)
+    orders = []
+    held = 0
+
+    def exchange(mode, path, order=None):
+        nonlocal held
+        assert mode == "demo"
+        if "positions" in path:
+            return [dict(pos=str(held), mgnMode="isolated", posSide="net")]
+        if "orders-pending" in path:
+            return []
+        orders.append(order)
+        held += float(order["sz"]) * (1 if order["side"] == "buy" else -1)
+        return [{"ordId": "test"}]
+
+    auto.sync(engine, "1m", exchange)
+    auto.sync(engine, "1m", exchange)
+    pos.half_closed = True
+    auto.sync(engine, "1m", exchange)
+    engine.runner.done = True
+    auto.sync(engine, "1m", exchange)
+    assert [(o["side"], o["sz"], o["reduceOnly"]) for o in orders] == [
+        ("buy", "0.02", False), ("sell", "0.01", True), ("sell", "0.01", True)]
+    assert held == 0

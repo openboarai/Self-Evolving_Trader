@@ -40,6 +40,7 @@ if C.MULTI_MARKET_ENABLED:
 else:
     symbol, interval, source = saved_market()
     engine = LiveEngine(symbol, interval, source=source)
+    app.state.okx_engine = engine
 
 
 @app.on_event("startup")
@@ -99,7 +100,7 @@ def focus():
     html = html.replace("<!-- focus-nav -->", '<button class="tab" data-tab="exchange">交易所</button>')
     html = html.replace("<!-- focus-page -->", (STATIC / "exchange.html").read_text(encoding="utf-8"))
     html = html.replace("</head>", '<link rel="stylesheet" href="/static/exchange.css?v=1"></head>')
-    html = html.replace("</body>", '<script src="/static/okx.js?v=2"></script></body>')
+    html = html.replace("</body>", '<script src="/static/okx.js?v=3"></script></body>')
     return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
 
