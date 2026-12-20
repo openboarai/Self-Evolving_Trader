@@ -8,7 +8,7 @@ from functools import lru_cache
 
 import httpx
 from web.okx_network import okx_options
-from web.okx_auto import snapshot, instrument
+from web.okx_auto import snapshot, instrument, SyncPending
 from web.paper_risk import match, reserve_for, tier_for
 from uuid import uuid4
 from fastapi import HTTPException
@@ -170,7 +170,19 @@ def stop_follow(message="已停止，已有持仓请手动处理"):
 
 def follow_step(engine, interval, previous, token):
     global follow_status
-    current, desired = snapshot(engine)
+    try:
+        current, desired = snapshot(engine, local=True)
+    except SyncPending as exc:
+        with lock:
+            if follower is token:
+                follow_status = "已开启 · 等待同步 · " + exc.detail
+        return previous
+    with lock:
+        if follower is not token:
+            return previous
+        if follow_status.startswith("已开启 · 等待同步"):
+            follow_status = ("已开启 · 等待策略空仓，再跟下一笔新仓" if previous is None
+                             else "跟单中 · 策略已同步")
     if previous is None and current == interval:
         if desired or engine.queue:
             return None
@@ -189,7 +201,11 @@ def follow_step(engine, interval, previous, token):
     with lock:
         if follower is not token:
             return previous
-        if snapshot(engine) != (current, desired) or engine.queue:
+        try:
+            confirmed = snapshot(engine, local=True)
+        except SyncPending:
+            return previous
+        if confirmed != (current, desired):
             return previous
         b = read()
         key = instrument + (" 多" if (previous or desired) > 0 else " 空")
@@ -256,16 +272,25 @@ def paper(a, oid, engine=None):
         b = read()
         if a.action in ("start", "stop", "status", "pause", "resume"):
             if a.action == "start":
-                if not engine or follower or b.get("paused"):
-                    raise HTTPException(409, "请确认单市场模式、撮合已开启且未跟单")
-                interval, held = snapshot(engine)
+                if not engine:
+                    raise HTTPException(409, "本地跟单需要单市场模式")
+                if b.get("paused"):
+                    raise HTTPException(409, "请先恢复本地撮合")
+                if follower:
+                    return dict(running=True, status=follow_status, paused=False)
+                pending = ""
+                try:
+                    interval, held = snapshot(engine, local=True)
+                except SyncPending as exc:
+                    interval, held = engine.interval, None
+                    pending = "已开启 · 等待同步 · " + exc.detail
                 if (any(k.startswith(instrument + " ") for k in b["positions"])
                         or any(o["instId"] == instrument for o in b["orders"])):
                     raise HTTPException(409, "本地 BTC 永续仍有持仓或挂单，请先处理本地仓位和挂单")
                 follower = object()
-                initial = None if held or engine.queue or not engine.runner else 0
-                follow_status = ("已开启 · 等待策略空仓，再跟下一笔新仓" if initial is None
-                                 else f"跟单中 · BTCUSDT {interval} · 等待新仓")
+                initial = None if pending or held else 0
+                follow_status = pending or ("已开启 · 等待策略空仓，再跟下一笔新仓" if initial is None
+                                            else f"跟单中 · BTCUSDT {interval} · 等待新仓")
                 threading.Thread(target=follow_loop, args=(engine, interval, follower, initial), daemon=True).start()
             elif a.action in ("pause", "resume"):
                 b["paused"] = a.action == "pause"

@@ -128,3 +128,47 @@ def test_tier_reduction_and_no_duplicate(local):
     assert b["liquidations"] == 1
     match(b, SYMBOL, t)
     assert b["liquidations"] == 1
+
+
+@pytest.mark.parametrize("delay", ["queue", "missing", "expired", "paused", "startup"])
+def test_follow_waits_for_strategy_sync(local, monkeypatch, delay):
+    e = engine()
+    if delay == "queue":
+        e.queue = [1, 2]
+    elif delay == "missing":
+        e.forming = None
+    elif delay == "expired":
+        e.forming["time"] -= 120
+    elif delay == "paused":
+        e.paused = True
+    else:
+        e.runner = None
+    args = []
+    monkeypatch.setattr(threading, "Thread", lambda **kw: NS(start=lambda: args.append(kw["args"])))
+    a = Action(mode="paper", action="start", instrument=SYMBOL)
+    state = paper.paper(a, "start", e)
+    assert state["running"] and "等待同步" in state["status"]
+    assert paper.paper(a, "again", e)["running"] and len(args) == 1
+    _, interval, token, prev = args[0]
+    assert paper.follow_step(e, interval, prev, token) is None
+    e = engine()
+    assert paper.follow_step(e, interval, None, token) is None
+    assert "等待策略空仓" in local("status")["status"]
+    e.runner.done = True
+    assert paper.follow_step(e, interval, None, token) == 0
+    e.queue = [1, 2, 3]
+    e.runner.done = False
+    assert paper.follow_step(e, interval, 0, token) == 0
+    assert local("status")["running"] and not paper.read()["fills"]
+    e.queue.clear()
+    assert paper.follow_step(e, interval, 0, token) == -2
+    assert len(paper.read()["fills"]) == 1
+
+
+def test_wrong_source_reports_actual_market(local):
+    e = engine()
+    e.source = "binance_spot"
+    with pytest.raises(paper.HTTPException) as error:
+        paper.paper(Action(mode="paper", action="start", instrument=SYMBOL), "start", e)
+    assert "binance_spot" in error.value.detail and "无需币安密钥" in error.value.detail
+    assert not local("status")["running"]

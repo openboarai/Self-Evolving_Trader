@@ -17,14 +17,28 @@ def stop(reason="已停止，请在模拟账户核对剩余仓位"):
     status = reason
 
 
-def snapshot(engine):
+class SyncPending(HTTPException):
+    """Temporary strategy state; local followers can wait without trading."""
+
+    def __init__(self, reason):
+        super().__init__(409, reason)
+
+
+def snapshot(engine, *, local=False):
     with engine.lock:
-        if (engine.source != "binance" or engine.symbol != "BTCUSDT" or engine.paused
-                or engine.switch_req or len(engine.queue) > 1
-                or not engine.forming
-                or not -5 <= time.time() - engine.forming["time"] <= engine.tf_sec + 15):
-            raise HTTPException(409, "请先运行币安 BTCUSDT 合约策略并等待同步")
+        if engine.source != "binance" or engine.symbol != "BTCUSDT":
+            raise HTTPException(409, f"当前为 {engine.source} {engine.symbol}，请在策略设置选择币安合约 BTCUSDT，无需币安密钥")
+        if engine.paused:
+            raise SyncPending("AI 策略已暂停，点击顶部 AI 按钮恢复")
+        if engine.switch_req:
+            raise SyncPending("正在切换策略，等待同步")
+        if len(engine.queue) > (0 if local else 1):
+            raise SyncPending(f"策略正在处理 {len(engine.queue)} 根 K 线，同步后自动继续")
+        if not engine.forming or not -5 <= time.time() - engine.forming["time"] <= engine.tf_sec + 15:
+            raise SyncPending("等待最新行情，恢复后自动继续")
         runner = engine.runner
+        if local and runner is None:
+            raise SyncPending("等待 AI 策略初始化")
         pos = None if not runner or runner.done else runner.state.position
         if pos and pos.side not in ("buy", "sell"):
             raise HTTPException(409, "未知持仓方向")
