@@ -272,12 +272,12 @@ button { font: inherit; color: inherit; }
 
 /* 分段控件：滑块跟随选中项 */
 .tabs {
-  position: relative; display: grid; grid-template-columns: repeat(4, 1fr); margin: 10px 10px 2px; padding: 4px;
+  position: relative; display: grid; grid-template-columns: repeat(5, 1fr); margin: 10px 10px 2px; padding: 4px;
   border-radius: 12px; background: rgba(3,7,12,.65); border: 1px solid rgba(120,190,235,.1);
   box-shadow: inset 0 1px 0 rgba(255,255,255,.03), inset 0 -10px 24px rgba(0,0,0,.3);
 }
 .tab-thumb {
-  position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 8px) / 4); border-radius: 9px; z-index: 0;
+  position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 8px) / 5); border-radius: 9px; z-index: 0;
   background: linear-gradient(180deg, rgba(94,234,212,.17), rgba(56,189,248,.05));
   border: 1px solid rgba(94,234,212,.35);
   box-shadow: 0 0 22px rgba(94,234,212,.16), inset 0 1px 0 rgba(255,255,255,.1);
@@ -487,3 +487,60 @@ details.blk pre { margin: 0; padding: 10px; max-height: 420px; overflow: auto; w
 .support-body p { margin: 0 0 12px; }
 .support-body b { color: #f5c451; font-weight: 700; }
 .support-body .support-price { font-size: 17px; }
+
+.view-link { text-decoration: none; white-space: nowrap; }
+#modelList { flex: 1; min-width: 0; text-overflow: ellipsis; }
+#listStatus:empty { display: none; }
+.focus .app { max-width: 1120px; margin: auto; height: 100dvh; padding: 18px; gap: 14px; }
+.focus .main { grid-template-columns: minmax(0,1fr); }
+.focus .tabs { margin: 14px; flex-shrink: 0; }
+.focus .tab { min-height: 42px; font-size: 14px; }
+.focus .tab-body { padding: 0 14px 14px; }
+.focus .card { padding: 16px; overflow-wrap: anywhere; }
+.focus .stream-pane { font-size: 14px; line-height: 1.85; }
+.focus #tab-settings, .focus #tab-position, .focus #tab-timeline { max-width: 760px; margin: auto; }
+.focus .set-row { flex-wrap: wrap; }
+.focus .txt, .focus .sel { min-width: 0; max-width: 100%; }
+@media (min-width: 800px) {
+  .focus #tab-decision.active { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 6fr); gap: 14px; }
+  .focus .stream-box { position: sticky; top: 0; align-self: start; height: 100%; max-height: calc(100dvh - 254px); }
+  .focus .stream-pane { max-height: none; }
+}
+@media (max-width: 1000px) {
+  .focus .brand, .focus .ai-sub { display: none; }
+}
+@media (max-width: 720px) {
+  .focus .app { padding: 6px; gap: 6px; }
+  .focus .topbar { padding: 10px; flex-wrap: wrap; gap: 8px; }
+  .focus .ticker, .focus .top-right { width: 100%; justify-content: space-between; gap: 4px; }
+  .focus .price { font-size: 21px; }
+  .focus .tabs { margin: 6px; grid-template-columns: repeat(5,minmax(0,1fr)); }
+  .focus .tab { font-size: 13px; gap: 3px; padding: 4px 0; }
+  .focus .tab-body { padding: 0 6px 6px; }
+  .focus .card { padding: 12px; }
+  .focus .stream-head { flex-wrap: wrap; }
+}
+
+.record-tools { display:flex; gap:8px; margin:10px 0; flex-wrap:wrap; }
+.record-tools [aria-pressed="true"] { color:var(--accent); border-color:var(--accent); background:#113234; }
+#refreshRecords { margin-left:auto; }
+#recordStats { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); margin:14px 0; gap:6px; }
+#recordStats div { background:#111e2e; border-radius:10px; padding:10px 4px; text-align:center; }
+#recordStats span, .record-row summary { font-size:12px; color:var(--muted); }
+#recordStats b { display:block; font:600 14px var(--mono); color:var(--accent); overflow-wrap:anywhere; }
+.record-row { overflow-wrap:anywhere; margin:0; }
+.record-prices { font:13px/1.9 var(--mono); margin-bottom:6px; }
+.record-row summary { cursor:pointer; margin-top:8px; }
+#recordRows { display:grid; gap:10px; align-items:start; }
+#moreRecords { margin:12px auto; }
+#moreRecords[hidden] { display:none; }
+@media (min-width:800px) {
+  .focus #recordRows { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .focus #recordRows .empty { grid-column:1 / -1; }
+  .focus #recordStats b { font-size:22px; }
+  .focus .record-tools .icon-btn { padding:8px 16px; height:auto; }
+}
+@media (max-width:460px) {
+  .focus .tab svg { display:none; }
+  .focus .tab { letter-spacing:0; }
+}

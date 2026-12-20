@@ -1375,12 +1375,40 @@ class LiveEngine:
         except (OSError, ValueError):
             pass
 
-    def _load_history(self):
+    def _history_files(self):
         prefix = 'live_' if self.instance_id == 'default' else f'live_{self.instance_id}_'
         files = [p for p in LIVE_EP_DIR.glob(prefix + '*.json') if p.stem[len(prefix):].isdigit()]
         if self.instance_id == 'm1':
             files.extend(p for p in LIVE_EP_DIR.glob('live_*.json') if p.stem[5:].isdigit())
-        files = sorted(files, key=lambda p: p.stat().st_mtime_ns)[-20:]
+        return files
+
+    def records(self):
+        from web.records import archived, summarize
+        with self.lock:
+            market = (f"{self.source}_live", self.symbol, self.interval)
+            runner = self.runner
+            ep = runner.ep if runner else None
+            current = ep.episode_id if ep else None
+            active = summarize(current, ep.steps, runner.done, ep.outcome, ep.result_R) if ep else ([], None)
+        orders, trades = active[0], [active[1]] if active[1] else []
+        skipped = 0
+        for path in self._history_files():
+            if path.stem == current:
+                continue
+            try:
+                key, (rows, trade) = archived(path, path.stat().st_mtime_ns)
+            except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError):
+                skipped += 1
+                continue
+            if key == market:
+                orders.extend(rows)
+                if trade:
+                    trades.append(trade)
+        return {"orders": orders, "trades": trades, "skipped": skipped,
+                "source": market[0][:-5], "symbol": market[1], "interval": market[2]}
+
+    def _load_history(self):
+        files = sorted(self._history_files(), key=lambda p: p.stat().st_mtime_ns)[-20:]
         for p in files:
             try:
                 self.history.append(self._summary(json.loads(p.read_text(encoding="utf-8"))))

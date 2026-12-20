@@ -3,6 +3,7 @@
 (() => {
   "use strict";
   const $ = id => document.getElementById(id);
+  const focusMode = document.body.classList.contains("focus");
   const LW = window.LightweightCharts;
   const CSS = getComputedStyle(document.documentElement);
   const col = n => CSS.getPropertyValue(n).trim();
@@ -26,7 +27,7 @@
   const hm = t => { const d = new Date(t * 1000); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
   const mdhm = t => { const d = new Date(t * 1000); return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${hm(t)}`; };
   const fx = (v, d = 2) => (v === null || v === undefined || v === 0 || isNaN(v)) ? "—" : Number(v).toFixed(d);
-  const esc = s => String(s ?? "").replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+  const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ '"': "&quot;", "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
 
   /* ---------------- 图表 ---------------- */
   function makeChart(el, opts = {}) {
@@ -48,23 +49,23 @@
   const candleOpts = { upColor: C.up, downColor: C.down, borderUpColor: C.up, borderDownColor: C.down,
                        wickUpColor: C.up, wickDownColor: C.down, priceLineColor: C.accent };
 
-  const m15 = makeChart($("m15Chart"));
-  const m15c = m15.addCandlestickSeries(candleOpts);
-  const m15e = m15.addLineSeries({ color: C.ema, lineWidth: 2, priceLineVisible: false,
+  const m15 = focusMode ? null : makeChart($("m15Chart"));
+  const m15c = m15?.addCandlestickSeries(candleOpts);
+  const m15e = m15?.addLineSeries({ color: C.ema, lineWidth: 2, priceLineVisible: false,
                                    lastValueVisible: false, crosshairMarkerVisible: false });
-  const h1 = makeChart($("h1Chart"), { timeScale: { borderColor: "rgba(120,190,235,0.14)", rightOffset: 8,
+  const h1 = focusMode ? null : makeChart($("h1Chart"), { timeScale: { borderColor: "rgba(120,190,235,0.14)", rightOffset: 8,
                        barSpacing: 6, timeVisible: true, tickMarkFormatter: t => hm(t) } });
-  const h1c = h1.addCandlestickSeries(candleOpts);
-  const h1e = h1.addLineSeries({ color: C.ema, lineWidth: 2, priceLineVisible: false,
+  const h1c = h1?.addCandlestickSeries(candleOpts);
+  const h1e = h1?.addLineSeries({ color: C.ema, lineWidth: 2, priceLineVisible: false,
                                  lastValueVisible: false, crosshairMarkerVisible: false });
 
   // 副图：成交量柱（主周期每根的成交量，涨绿跌红）+ 蓝色 CVD 累计主动净量曲线。和大周期二选一，默认成交量。
-  const h1v = h1.addHistogramSeries({ priceFormat: { type: "volume" }, priceLineVisible: false,
+  const h1v = h1?.addHistogramSeries({ priceFormat: { type: "volume" }, priceLineVisible: false,
                                       lastValueVisible: false });
-  const h1cvd = h1.addLineSeries({ priceScaleId: "cvd", color: "#38bdf8", lineWidth: 2,
+  const h1cvd = h1?.addLineSeries({ priceScaleId: "cvd", color: "#38bdf8", lineWidth: 2,
                                    priceLineVisible: false, lastValueVisible: false,
                                    crosshairMarkerVisible: true });
-  h1.priceScale("cvd").applyOptions({ visible: false, scaleMargins: { top: 0.1, bottom: 0.1 } });
+  h1?.priceScale("cvd").applyOptions({ visible: false, scaleMargins: { top: 0.1, bottom: 0.1 } });
   let subMode = localStorage.getItem("subMode") === "htf" ? "htf" : "vol";
   let lastH1Len = 0, baseTagTxt = "", highTagTxt = "";
   let lastM15Bars = [], lastH1Bars = [], lastForming = null, lastFormingH1 = null;
@@ -121,10 +122,12 @@
     if (r) h1.timeScale().setVisibleLogicalRange(r);
   }
   // 成交量模式下，副图时间轴跟着主图走（两边根数一致，逻辑区间直接复用）
-  m15.timeScale().subscribeVisibleLogicalRangeChange(r => {
-    if (subMode === "vol" && r) h1.timeScale().setVisibleLogicalRange(r);
-  });
-  applySubMode();
+  if (!focusMode) {
+    m15.timeScale().subscribeVisibleLogicalRangeChange(r => {
+      if (subMode === "vol" && r) h1.timeScale().setVisibleLogicalRange(r);
+    });
+    applySubMode();
+  }
 
   let barTimes = new Set();
   let lastM15Len = 0, lastM15T = 0, firstLoad = true, lastBarT = 0, lastMarket = "";
@@ -267,7 +270,7 @@
   }
 
   /* ---------- 覆盖层：区间带 + 事件竖线 ---------- */
-  const ov = $("m15Overlay"), octx = ov.getContext("2d");
+  const ov = $("m15Overlay"), octx = ov?.getContext("2d");
   let curPlan = null;
   function drawOverlay() {
     const box = ov.getBoundingClientRect(), dpr = devicePixelRatio || 1;
@@ -319,10 +322,10 @@
     octx.restore();
     requestAnimationFrame(drawOverlay);
   }
-  requestAnimationFrame(drawOverlay);
+  if (!focusMode) requestAnimationFrame(drawOverlay);
 
   /* ---------- 挂单热力图 + 成交量分布（画在 K 线下面，K 线透明所以能透出来） ---------- */
-  const hv = $("m15Heat"), hctx = hv.getContext("2d");
+  const hv = $("m15Heat"), hctx = hv?.getContext("2d");
   let showHeat = localStorage.getItem("showHeat") !== "0";
   let showVP = localStorage.getItem("showVP") !== "0";
   let HEAT = null, heatSig = "";
@@ -451,8 +454,7 @@
     }
     hctx.restore();
   }
-  requestAnimationFrame(drawHeat);
-  applyHeatToggle();
+  if (!focusMode) { requestAnimationFrame(drawHeat); applyHeatToggle(); }
 
   /* ---------------- 状态 ---------------- */
   let lastPrice = null, S = null;
@@ -468,22 +470,27 @@
   function resetView(id) {
     view.abort(); view = new AbortController();
     stream?.close(); stream = null;
+    clearRecords();
+    $("refreshRecords").disabled = false;
     activeId = id; S = null; lastPrice = null; CFG = {}; cfgLoaded = false;
-    startMarket('');
-    [m15c, m15e, h1c, h1e, h1v].forEach(series => series.setData([]));
-    baseTagTxt = highTagTxt = '';
-    const preference = key => localStorage.getItem(displayKey(key)) ?? localStorage.getItem(key);
-    subMode = preference('subMode') === 'htf' ? 'htf' : 'vol';
-    showHeat = preference('showHeat') !== '0'; showVP = preference('showVP') !== '0';
-    applySubMode();
-    heatSig = ''; hctx.clearRect(0, 0, hv.width, hv.height); octx.clearRect(0, 0, ov.width, ov.height);
+    if (!focusMode) {
+      startMarket('');
+      [m15c, m15e, h1c, h1e, h1v].forEach(series => series.setData([]));
+      baseTagTxt = highTagTxt = '';
+      const preference = key => localStorage.getItem(displayKey(key)) ?? localStorage.getItem(key);
+      subMode = preference('subMode') === 'htf' ? 'htf' : 'vol';
+      showHeat = preference('showHeat') !== '0'; showVP = preference('showVP') !== '0';
+      applySubMode();
+      heatSig = ''; hctx.clearRect(0, 0, hv.width, hv.height); octx.clearRect(0, 0, ov.width, ov.height);
+    }
     liveSeg = null; segs.clear(); setLive(false); streamAtBottom = true;
     pane.innerHTML = '<div class="stream-empty" id="streamEmpty">等待当前市场的分析…</div>';
-    $('summaryText').textContent = '等待第一次决策…';
+    tlSig = '';
+    if (!focusMode) $('summaryText').textContent = '等待第一次决策…';
     $('streamSub').textContent = '等待下一根';
     $('posDot').classList.remove('on');
     ['decCards', 'tab-position', 'tab-timeline', 'tab-settings', 'hiTf', 'tfChip', 'marketSource',
-      'baseTag', 'highTag', 'cdLabel'].forEach(id => $(id).replaceChildren());
+      'baseTag', 'highTag', 'cdLabel'].forEach(id => $(id)?.replaceChildren());
     ['symName', 'price', 'cdNum'].forEach(id => $(id).textContent = '—');
     $('cdProg').style.strokeDashoffset = '119.4';
     const cdBox = $('cdNum').closest('.countdown');
@@ -679,15 +686,16 @@
     const first = !S, ready = first || (S.booting && !s.booting);
     if (!S || S.source !== s.source) {
       $("marketSource").textContent = marketLabels[s.source] || "行情";
-      applyHeatToggle(isBinanceSource(s.source));
+      if (!focusMode) applyHeatToggle(isBinanceSource(s.source));
     }
     S = s;
+    if ($("tab-records").classList.contains("active") && recordSignature() !== recordVersion) loadRecords();
     if (first) {
       if (id) loadMarkets();
       connectStream();
       reloadIfSettings();
     }
-    if (ready) { loadBars(); loadHeat(); }
+    if (ready && !focusMode) { loadBars(); loadHeat(); }
     updateFeedDialog(s);
     if (!isBinanceSource(s.source) || s.booting) HEAT = null;
     if (s.booting) {
@@ -707,10 +715,13 @@
     }
     $("aiPill").title = "";
     renderTop(s);
-    curPlan = s.plan && s.ai.phase !== "skipping" ? s.plan : null;
-    setPriceLines(s);
-    setEvents(s);
-    renderDecision(s); renderPosition(s); renderTimeline(s); renderSummary(s);
+    if (!focusMode) {
+      curPlan = s.plan && s.ai.phase !== "skipping" ? s.plan : null;
+      setPriceLines(s);
+      setEvents(s);
+    }
+    renderDecision(s); renderPosition(s); renderTimeline(s);
+    if (!focusMode) renderSummary(s);
     if (s.error && !s.connectivity_failed) toast(s.error);
   }
 
@@ -768,10 +779,12 @@
       $("cdNum").textContent = "--:--";
       $("cdProg").style.strokeDashoffset = "119.4";
     }
-    baseTagTxt = (s.interval || "").toUpperCase();
-    highTagTxt = (s.high_interval || "").toUpperCase();
-    $("baseTag").textContent = baseTagTxt;
-    $("highTag").textContent = subMode === "vol" ? baseTagTxt : highTagTxt;
+    if (!focusMode) {
+      baseTagTxt = (s.interval || "").toUpperCase();
+      highTagTxt = (s.high_interval || "").toUpperCase();
+      $("baseTag").textContent = baseTagTxt;
+      $("highTag").textContent = subMode === "vol" ? baseTagTxt : highTagTxt;
+    }
     $("cdLabel").textContent = s.interval ? `${s.interval} 收盘` : "本根收盘";
     const cdBox = $("cdNum").closest(".countdown");
     if (cdBox) cdBox.title = s.interval ? `距本根 ${s.interval} 收盘` : "距本根收盘";
@@ -1051,6 +1064,91 @@
       <div class="tl-detail">${detail}</div></div></div>`;
   }
 
+  // 记录只在打开看板或模拟局状态变化时读档。
+  let records = null, recordType = "orders", recordLimit = 20, recordVersion = "";
+  function recordSignature() {
+    return JSON.stringify([S?.episode?.id, S?.timeline?.length, S?.history?.at(-1)?.episode_id,
+      S?.position?.half_closed, S?.pending?.entry, S?.ai?.phase]);
+  }
+  function clearRecords() {
+    records = null;
+    recordVersion = "";
+    recordLimit = 20;
+    for (const id of ["recordInfo", "recordStats", "recordRows", "recordFilter"]) $(id).replaceChildren();
+    $("moreRecords").hidden = true;
+  }
+  async function loadRecords() {
+    if (!S || $("refreshRecords").disabled) return;
+    const current = view, version = recordSignature();
+    $("refreshRecords").disabled = true;
+    $("recordInfo").textContent = "正在读取模拟记录…";
+    const data = await readView("/api/records");
+    if (current !== view) return;
+    $("refreshRecords").disabled = false;
+    if (!data || marketKey(data) !== marketKey(S)) {
+      $("recordInfo").textContent = "读取失败，请刷新重试";
+      return;
+    }
+    recordVersion = version;
+    records = data;
+    for (const rows of [data.orders, data.trades]) rows.sort((a, b) => b.t - a.t);
+    $("recordInfo").textContent = `${data.symbol} · ${data.interval} · 模拟记录 · 本地时间（无精确时间时显示 K 线起点）`
+      + (data.skipped ? ` · 跳过 ${data.skipped} 份无法读取的存档` : "");
+    renderRecords();
+  }
+  const recordPrice = v => v ? Number(v).toLocaleString("en-US", {maximumFractionDigits: 12}) : "—";
+  const recordTime = t => t ? new Date(t * 1000).toLocaleString("zh-CN", {hour12: false}) : "—";
+  const recordR = r => (r > 0 ? "+" : "") + r.toFixed(2) + "R";
+  function renderRecords() {
+    const orders = recordType === "orders";
+    $("ordersView").setAttribute("aria-pressed", String(orders));
+    $("tradesView").setAttribute("aria-pressed", String(!orders));
+    if (!records) return;
+    const all = records[recordType], filter = $("recordFilter"), side = $("recordSide").value;
+    const selected = filter.value;
+    const statuses = [...new Set(all.map(r => r.status))];
+    filter.replaceChildren(new Option("全部状态", ""), ...statuses.map(x => new Option(x, x)));
+    if (statuses.includes(selected)) filter.value = selected;
+    const rows = all.filter(r => (!filter.value || r.status === filter.value) && (!side || side === r.side));
+    const closed = rows.filter(r => Number.isFinite(r.R));
+    const wins = closed.filter(r => r.R > 0).length;
+    const stats = orders
+      ? [["订单", rows.length], ["挂单中", rows.filter(r => r.status === "挂单中").length],
+         ["已成交", rows.filter(r => r.status === "已成交").length], ["已撤单", rows.filter(r => r.status === "已撤单").length]]
+      : [["交易", rows.length], ["已结算", closed.length], ["胜率", closed.length ? (wins * 100 / closed.length).toFixed(1) + "%" : "—"],
+         ["净盈亏", closed.length ? recordR(closed.reduce((sum, r) => sum + r.R, 0)) : "—"]];
+    $("recordStats").innerHTML = stats.map(([name, value]) => `<div><span>${name}</span><b>${value}</b></div>`).join("");
+    $("recordRows").innerHTML = rows.slice(0, recordLimit).map(r => {
+      const buy = r.side === "buy";
+      const direction = r.side ? (buy ? "买入" : "卖出") : "—";
+      const title = orders ? r.kind + " · " + direction + (r.reverse ? " · 仅平仓" : "") : direction + (r.half_closed ? " · 曾平半仓" : "");
+      return `<article class="card record-row">
+        <div class="card-h"><span class="badge ${buy ? "b-buy" : "b-sell"}">${esc(title)}</span>
+          <strong>${esc(r.status)}</strong>
+          ${Number.isFinite(r.R) ? `<b style="color:${r.R >= 0 ? C.up : C.down}">${recordR(r.R)}</b>` : ""}</div>
+        <div class="record-prices">${orders ? "挂单" : "入场"} <b>${recordPrice(r.entry)}</b>
+          ${orders ? "" : ` · 出场 <b>${recordPrice(r.exit)}</b>`}
+          ${r.reverse ? "" : `<br>止损 ${recordPrice(r.sl)} · 止盈 ${recordPrice(r.tp1)} / ${recordPrice(r.tp2)}`}</div>
+        <div class="muted small">${recordTime(r.t)}${r.end ? " → " + recordTime(r.end) : ""}</div>
+        ${r.note ? `<div class="reason">${esc(r.note)}</div>` : ""}
+        <details><summary>${esc(r.ep)} · 查看依据</summary><div class="reason">${esc(r.reason || "未记录挂单理由")}</div></details>
+      </article>`;
+    }).join("") || `<div class="empty">${all.length ? "没有符合筛选条件的记录" : orders ? "当前市场暂无挂单记录" : "当前市场暂无已确认成交"}</div>`;
+    $("moreRecords").hidden = rows.length <= recordLimit;
+  }
+  for (const type of ["orders", "trades"]) {
+    $(type + "View").onclick = () => {
+      recordType = type;
+      recordLimit = 20;
+      $("recordFilter").value = "";
+      renderRecords();
+    };
+  }
+  $("recordFilter").onchange = $("recordSide").onchange = () => { recordLimit = 20; renderRecords(); };
+  $("refreshRecords").onclick = loadRecords;
+  $("moreRecords").onclick = () => { recordLimit += 20; renderRecords(); };
+
+
   let tlSig = "";
   function renderTimeline(s) {
     const sig = JSON.stringify([s.timeline.length, s.history.length, s.episode.id]);
@@ -1129,6 +1227,51 @@
     mask.querySelector(".support-close").onclick = close;
   }
 
+  function bindModelList() {
+    const base = $("setBase"), key = $("setKey"), model = $("setModel");
+    const list = $("modelList"), button = $("fetchModels"), status = $("listStatus");
+    let controller;
+    function reset() {
+      controller?.abort();
+      list.replaceChildren(new Option("选择模型 ID", ""));
+      list.disabled = true;
+      button.disabled = false;
+      status.textContent = "";
+    }
+    base.oninput = () => { reset(); key.value = ""; key.placeholder = "填入当前接口的 Key"; };
+    key.oninput = reset;
+    list.onchange = () => { if (list.value) model.value = list.value; };
+    model.oninput = () => { list.value = model.value; };
+    button.onclick = async () => {
+      reset();
+      controller = new AbortController();
+      const { signal } = controller;
+      button.disabled = true;
+      status.textContent = "正在获取模型…";
+      try {
+        const response = await fetch("/api/models", {
+          method: "POST", signal, headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ base: base.value.trim(), key: key.value })
+        });
+        const data = await response.json();
+        if (signal.aborted) return;
+        if (!response.ok || !data.models?.length) {
+          status.textContent = (data.error || "未找到可用模型") + "，可手动填写 ID";
+          return;
+        }
+        for (const id of data.models) list.add(new Option(id, id));
+        list.disabled = false;
+        list.value = data.models.includes(model.value) ? model.value : "";
+        status.textContent = `共 ${data.models.length} 个模型，选择后点击保存生效`;
+      } catch {
+        if (!signal.aborted) status.textContent = "获取失败，请重试或手动填写 ID";
+      } finally {
+        if (!signal.aborted) button.disabled = false;
+      }
+    };
+    if (base.value && CFG.model?.has_key) button.click();
+  }
+
   async function loadSettings(config) {
     const current = view;
     const cfg = config || await readView('/api/config');
@@ -1196,11 +1339,16 @@
         <span class="muted small">${CFG.model && CFG.model.is_custom ? "自定义" : "默认网关"}</span></div>
         <div class="set-row"><label>API URL</label>
           <input class="txt w" id="setBase" placeholder="https://.../v1" value="${esc(CFG.model ? CFG.model.base : "")}"></div>
-        <div class="set-row"><label>模型名</label>
-          <input class="txt w" id="setModel" placeholder="填写接口支持的型号" value="${esc(CFG.model ? CFG.model.model : "")}"></div>
+        <div class="set-row"><label for="setModel">模型 ID</label>
+          <input class="txt w" id="setModel" placeholder="从列表选择或手动填写" value="${esc(CFG.model ? CFG.model.model : "")}"></div>
         <div class="set-row"><label>API Key</label>
           <input class="txt w" id="setKey" type="password" autocomplete="off"
                  placeholder="${CFG.model && CFG.model.has_key ? esc(CFG.model.key_mask) + "（留空=不改）" : "填入你的 Key"}"></div>
+        <div class="set-row">
+          <select class="sel" id="modelList" aria-label="可用模型" disabled><option>选择模型 ID</option></select>
+          <button class="icon-btn" type="button" id="fetchModels">获取模型</button>
+        </div>
+        <div class="set-hint" id="listStatus" role="status"></div>
         <div class="set-row settings-actions" style="flex-wrap:wrap;gap:8px">
           <button type="button" class="icon-btn" id="openTokenGuide" aria-haspopup="dialog">获取无限分析白嫖Token功能</button>
           <span class="muted small" id="modelMsg" role="status" style="margin-left:auto"></span>
@@ -1333,17 +1481,28 @@
         };
       }
     }
-    $("setSub").value = subMode;
-    $("setSub").onchange = () => {
-      subMode = $("setSub").value === "htf" ? "htf" : "vol";
-      localStorage.setItem(displayKey("subMode"), subMode); applySubMode();
-    };
-    $("setHeat").onchange = () => {
-      showHeat = $("setHeat").checked; localStorage.setItem(displayKey("showHeat"), showHeat ? "1" : "0"); applyHeatToggle();
-    };
-    $("setVP").onchange = () => {
-      showVP = $("setVP").checked; localStorage.setItem(displayKey("showVP"), showVP ? "1" : "0"); applyHeatToggle();
-    };
+    if (focusMode) {
+      $("setSub").closest(".card").remove();
+      $("setHeat").closest(".card").remove();
+      $("tab-settings").prepend($("setModel").closest(".card"));
+    } else {
+      bindChartSettings();
+    }
+    bindModelList();
+
+    function bindChartSettings() {
+      $("setSub").value = subMode;
+      $("setSub").onchange = () => {
+        subMode = $("setSub").value === "htf" ? "htf" : "vol";
+        localStorage.setItem(displayKey("subMode"), subMode); applySubMode();
+      };
+      $("setHeat").onchange = () => {
+        showHeat = $("setHeat").checked; localStorage.setItem(displayKey("showHeat"), showHeat ? "1" : "0"); applyHeatToggle();
+      };
+      $("setVP").onchange = () => {
+        showVP = $("setVP").checked; localStorage.setItem(displayKey("showVP"), showVP ? "1" : "0"); applyHeatToggle();
+      };
+    }
     $("openTokenGuide").onclick = () => $("tokenGuideDialog").showModal();
     $("saveModel").onclick = async () => {
       const msg = $("modelMsg"); msg.textContent = "保存中…";
@@ -1458,13 +1617,17 @@
     tabs.forEach(x => x.classList.toggle("active", x === b));
     $("tabThumb").style.transform = `translateX(${tabs.indexOf(b) * 100}%)`;
     document.querySelectorAll(".tab-page").forEach(x => x.classList.toggle("active", x.id === "tab-" + b.dataset.tab));
+    document.querySelector(".tab-body").scrollTop = 0;
+    if (b.dataset.tab === "records") loadRecords();
     if (b.dataset.tab === "settings") loadSettings();
   });
   // 顶栏下拉与设置页同步
   async function reloadIfSettings() { if ($("tab-settings").classList.contains("active")) loadSettings(); }
-  $("sideBtn").onclick = () => $("main").classList.toggle("no-side");
-  $("h1Btn").onclick = () => $("h1Panel").classList.toggle("folded");
-  $("fitBtn").onclick = () => m15.timeScale().scrollToRealTime();
+  if (!focusMode) {
+    $("sideBtn").onclick = () => $("main").classList.toggle("no-side");
+    $("h1Btn").onclick = () => $("h1Panel").classList.toggle("folded");
+    $("fitBtn").onclick = () => m15.timeScale().scrollToRealTime();
+  }
   $("aiPill").onclick = async () => {
     if (!S || mutating) return;
     const current = view;
@@ -1477,6 +1640,8 @@
 
   loadState();
   setInterval(loadState, 1000);
-  setInterval(loadBars, 2500);
-  setInterval(loadHeat, 3000);
+  if (!focusMode) {
+    setInterval(loadBars, 2500);
+    setInterval(loadHeat, 3000);
+  }
 })();

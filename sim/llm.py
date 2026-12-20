@@ -118,6 +118,25 @@ def _key(base: str) -> str:
 _load_overrides()
 
 
+def list_model_ids(base: str, key: str) -> list[str]:
+    """查询当前或尚未保存的兼容接口，不修改运行中的配置。"""
+    endpoint = (base.strip() or _base()).rstrip("/")
+    url = httpx.URL(endpoint)
+    if url.scheme not in ("http", "https") or not url.host or url.userinfo or url.query or url.fragment:
+        raise ValueError("invalid model endpoint")
+    token = key.strip()
+    if not token and endpoint == _base().rstrip("/"):
+        token = OVERRIDE_KEY or _key_default(endpoint)
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    response = httpx.get(f"{endpoint}/models", headers=headers, timeout=10, follow_redirects=False)
+    payload = response.raise_for_status().json()
+    rows = payload.get("data", payload.get("models")) if isinstance(payload, dict) else payload
+    if not isinstance(rows, list):
+        raise ValueError("invalid model list")
+    ids = (row.get("id") if isinstance(row, dict) else row for row in rows)
+    return sorted({item.strip() for item in ids if isinstance(item, str) and item.strip()})
+
+
 def _apply_request_options(payload: dict, effort: str) -> None:
     enabled = effort != "off"
     payload.pop("temperature", None)

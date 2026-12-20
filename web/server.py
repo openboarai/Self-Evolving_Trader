@@ -3,7 +3,9 @@
 只绑定 127.0.0.1。/replay/ 下是原来的回放器（viz 目录）。
 """
 from __future__ import annotations
+import re
 import sys
+import httpx
 from uuid import uuid4
 from pathlib import Path
 
@@ -11,8 +13,8 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from fastapi import FastAPI, Query, Request
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi import Body, FastAPI, Query, Request
+from fastapi.responses import HTMLResponse, FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
@@ -84,9 +86,38 @@ def index():
     return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-store"})
 
 
+@app.get("/focus")
+def focus():
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    html = re.sub(r"<!-- chart:start -->.*?<!-- chart:end -->", "", html, flags=re.S)
+    html = html.replace("<body>", '<body class="focus">').replace("· 实战", "· 专注模式")
+    html = html.replace('href="/focus">专注模式', 'href="/">返回看盘')
+    return HTMLResponse(html, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/models")
+def api_models(base: str = Body(""), key: str = Body("")):
+    from sim import llm
+    try:
+        return {"models": llm.list_model_ids(base, key)}
+    except httpx.HTTPStatusError as exc:
+        code = exc.response.status_code
+        message = "请检查 API Key 或访问权限" if code in (401, 403) else f"无法读取模型列表（HTTP {code}）"
+    except httpx.TimeoutException:
+        message = "获取模型超时"
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError):
+        message = "请检查接口地址及模型列表格式"
+    return JSONResponse({"error": message}, status_code=400)
+
+
 @app.get("/api/state")
 def api_state():
     return _read('state')
+
+
+@app.get("/api/records")
+def api_records():
+    return _read("records")
 
 
 @app.get("/api/bars")

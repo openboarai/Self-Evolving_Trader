@@ -8,8 +8,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Orbitron:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/style.css?v=22" />
-  <script src="/static/vendor/lightweight-charts.js"></script>
+  <link rel="stylesheet" href="/static/style.css?v=24" />
+  <!-- chart:start --><script src="/static/vendor/lightweight-charts.js"></script><!-- chart:end -->
 </head>
 <body>
   <div class="bg-layers" aria-hidden="true">
@@ -75,6 +75,7 @@
       </div>
 
       <div class="top-right">
+        <a class="icon-btn view-link" href="/focus">专注模式</a>
         <button class="ai-pill" id="aiPill" title="点击暂停 / 继续 AI">
           <i class="ai-dot"></i>
           <span class="ai-main" id="aiMain">连接中</span>
@@ -101,6 +102,7 @@
 
     <!-- ============ 主区 ============ -->
     <main class="main" id="main">
+      <!-- chart:start -->
       <section class="left">
         <div class="panel chart-panel" id="m15Panel">
           <span class="hud tl"></span><span class="hud tr"></span><span class="hud bl"></span><span class="hud br"></span>
@@ -158,6 +160,7 @@
         </div>
       </section>
 
+      <!-- chart:end -->
       <aside class="panel side" id="side">
         <span class="hud tl"></span><span class="hud tr"></span><span class="hud bl"></span><span class="hud br"></span>
         <nav class="tabs" id="tabs">
@@ -170,6 +173,9 @@
           </button>
           <button class="tab" data-tab="timeline">
             <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>时间线
+          </button>
+          <button class="tab" data-tab="records">
+            <svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>记录
           </button>
           <button class="tab" data-tab="settings">
             <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>设置
@@ -191,6 +197,21 @@
           </div>
           <div class="tab-page" id="tab-position"></div>
           <div class="tab-page" id="tab-timeline"></div>
+          <div class="tab-page" id="tab-records">
+            <div class="record-tools">
+              <button class="icon-btn" id="ordersView" aria-pressed="true">订单记录</button>
+              <button class="icon-btn" id="tradesView" aria-pressed="false">交易记录</button>
+              <button class="icon-btn" id="refreshRecords">刷新</button>
+            </div>
+            <div class="muted small" id="recordInfo" role="status"></div>
+            <div id="recordStats"></div>
+            <div class="record-tools">
+              <select class="sel" id="recordFilter" aria-label="按状态筛选"></select>
+              <select class="sel" id="recordSide" aria-label="按方向筛选"><option value="">全部方向</option><option value="buy">买入</option><option value="sell">卖出</option></select>
+            </div>
+            <div id="recordRows"></div>
+            <button class="icon-btn" id="moreRecords">加载更多</button>
+          </div>
           <div class="tab-page" id="tab-settings"></div>
         </div>
       </aside>
@@ -254,6 +275,6 @@
   <div class="toast" id="toast"></div>
 
   <script src="/static/bg.js?v=1"></script>
-  <script src="/static/app.js?v=62"></script>
+  <script src="/static/app.js?v=64"></script>
 </body>
 </html>
