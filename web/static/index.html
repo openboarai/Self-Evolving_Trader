@@ -17,15 +17,6 @@
 .remote .bg-layers {display:none}
 .remote *, .remote *::before, .remote *::after {animation:none!important;transition:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 .top-right {flex-wrap:wrap}
-#ok {margin:auto;width:min(490px,94vw);max-height:88vh;overflow:auto;padding:22px;border:1px solid #425167;border-radius:16px;background:#101927;color:#deebfa;font:14px/1.7 system-ui}
-#ok::backdrop {background:#030912bf}
-#ok :is(button,input,select) {font:inherit;padding:6px 10px;border:1px solid #40516a;border-radius:7px;background:#192638;color:inherit;min-width:0}
-#ok button {cursor:pointer;color:#7ce3cd}
-#ok button:disabled {opacity:.45}
-#ok section {margin:14px 0;padding:12px 0;border-block:1px solid #314055;overflow-wrap:anywhere}
-#ok form {display:grid;grid-template-columns:auto 1fr;gap:9px;align-items:center}
-#ok output {display:block;color:#ffcd84;margin-top:10px;overflow-wrap:anywhere}
-#ok details {margin:10px 0;color:#adc1d8} #ok summary {cursor:pointer} #ok input[type=number]{width:100px} #ok input[type=password]{width:100%;margin-bottom:5px} #ok [hidden]{display:none!important} #ok.live #environment,#ok.live #submitSpot {color:#ff998c;border-color:#de695e}
 </style>
 </head>
 <body>
@@ -93,7 +84,6 @@
 
       <div class="top-right">
         <button class="icon-btn view-link" id="remoteToggle"></button>
-        <button class="icon-btn view-link" id="openOk">OKX 交易</button>
         <a class="icon-btn view-link" href="/focus">专注模式</a>
         <button class="ai-pill" id="aiPill" title="点击暂停 / 继续 AI">
           <i class="ai-dot"></i>
@@ -196,6 +186,7 @@
           <button class="tab" data-tab="records">
             <svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>记录
           </button>
+          <!-- focus-nav -->
           <button class="tab" data-tab="settings">
             <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>设置
           </button>
@@ -231,6 +222,7 @@
             <div id="recordRows"></div>
             <button class="icon-btn" id="moreRecords">加载更多</button>
           </div>
+          <!-- focus-page -->
           <div class="tab-page" id="tab-settings"></div>
         </div>
       </aside>
@@ -293,47 +285,15 @@
   </dialog>
   <div class="toast" id="toast"></div>
 
-  <dialog id="ok">
-<button style="float:right" id="closeOk">关闭</button>
-<h3>OKX · 现货与合约</h3>
-<label id="nasAccess" hidden>NAS 访问码 <input type="password" autocomplete="off" id="accessCode" placeholder="data/okx-access.txt"></label>
-<select id="environment" aria-label="账户"><option value="paper">本地模拟 · USDT</option><option value="demo">OKX 官方模拟</option><option value="live">实盘 · 真实资金</option></select>
-<button id="probeKeys">只读检测两个环境</button>
-<details id="okKeys">
-<summary>编辑 API · 单组密钥</summary>
-<p>仅保留在本次服务内存中。替换时请完整填写三项。</p>
-<input type="password" autocomplete="new-password" id="okKey" placeholder="API Key">
-<input type="password" autocomplete="new-password" id="okSecret" placeholder="Secret Key">
-<input type="password" autocomplete="new-password" id="okPhrase" placeholder="Passphrase">
-<button id="saveKeys">应用密钥</button><button id="clearKeys">清除密钥</button>
-</details>
-<div id="liveSwitch" hidden>
-<label><input type="checkbox" id="allowLive">允许实盘交易</label>
-<p>实盘买入或开仓上限（按委托价）</p>
-<label>单笔 USDT <input type="number" id="maxOrder" value="50" min="1"></label>
-<label>杠杆上限 <input type="number" id="maxLev" value="2" min="1"></label>
-</div>
-<details id="paperSettings">
-<summary>模拟本金与杠杆</summary>
-<label>本金 USDT <input type="number" id="capital" value="100000"></label>
-<label>合约倍数 <input type="number" id="paperLev" value="5"></label>
-<button id="resetPaper">重置本地模拟</button>
-<p>按公开买卖一价全量模拟，忽略手续费、强平、到期结算与盘口深度。与交易所账户独立运行。</p>
-</details>
-<select id="product" aria-label="品种"><option value="spot">现货</option><option value="swap">永续合约</option><option value="future">交割合约</option></select>
-<input id="pair" aria-label="交易对" value="BTC-USDT" size="18">
-<button id="refreshOk">刷新资产与挂单</button>
-<section id="balances"></section>
-<form id="spot">
-<label for="direction">方向</label><select id="direction"><option value="buy">买入</option><option value="sell">卖出</option></select>
-<label for="marginMode" hidden>保证金</label><select id="marginMode" hidden><option value="isolated">逐仓</option><option value="cross">全仓</option></select>
-<label for="limitPrice">限价</label><input id="limitPrice" required inputmode="decimal">
-<label for="quantity">数量</label><input id="quantity" required inputmode="decimal">
-<span></span><button id="submitSpot" disabled>提交限价单</button>
-</form>
-<output id="okStatus"></output>
-</dialog>
-<script src="/static/okx.js"></script>
+  <script>
+    const remoteButton = document.getElementById("remoteToggle");
+    const remoteDisplay = document.documentElement.classList.contains("remote");
+    remoteButton.textContent = remoteDisplay ? "远程模式 · 开" : "远程模式 · 关";
+    remoteButton.onclick = () => {
+      localStorage.setItem("remoteDisplay", remoteDisplay ? "off" : "on");
+      location.reload();
+    };
+  </script>
 <script src="/static/bg.js?v=3"></script>
   <script src="/static/app.js?v=66"></script>
 </body>

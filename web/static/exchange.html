@@ -1,0 +1,73 @@
+<div class="tab-page" id="tab-exchange">
+<div id="ok">
+  <header>
+    <strong>OKX <small>交易账户</small></strong>
+    <select id="environment" aria-label="交易环境"><option value="paper">本地模拟</option><option value="demo">OKX 官方模拟</option><option value="live">实盘 · 真实资金</option></select>
+    <select id="product" aria-label="交易品种"><option value="spot">现货</option><option value="swap">永续合约</option><option value="future">交割合约</option></select>
+    <input id="pair" aria-label="产品 ID" value="BTC-USDT" spellcheck="false">
+    <button id="refreshOk">刷新账户</button>
+  </header>
+  <output id="okStatus" aria-live="polite"></output>
+  <div id="review" hidden>
+    <strong id="summary"></strong>
+    <input id="verify" placeholder="输入实盘确认" autocomplete="off" aria-label="实盘确认">
+    <button id="accept">确认执行</button><button id="decline">返回修改</button>
+  </div>
+  <div class="exchange-grid">
+    <div>
+      <section>
+        <h3>账户概览 <small id="asOf"></small></h3>
+        <div id="balances"></div>
+      </section>
+      <section>
+        <h3>当前委托 <small id="orderSymbol"></small></h3>
+        <div id="openOrders"></div>
+      </section>
+      <section>
+        <details id="okKeys">
+          <summary>API 连接与权限</summary>
+          <p>单组密钥，仅在当前服务内存中生效。请使用可信网络，勿授权提现。实盘与官方模拟的权限分别检测。</p>
+          <div class="fields">
+            <label>API Key<input type="password" autocomplete="new-password" id="okKey"></label>
+            <label>Secret Key<input type="password" autocomplete="new-password" id="okSecret"></label>
+            <label>Passphrase<input type="password" autocomplete="new-password" id="okPhrase"></label>
+          </div>
+          <footer><button id="saveKeys">应用密钥</button><button id="probeKeys">检测双环境</button><button id="clearKeys">清除密钥</button></footer>
+        </details>
+      </section>
+    </div>
+    <div>
+      <section id="liveSwitch" hidden>
+        <h3>实盘风控 <label><input type="checkbox" id="allowLive"> 允许实盘交易</label></h3>
+        <div class="fields">
+          <label>单笔上限 · USDT<input type="number" id="maxOrder" value="50" min="1" max="1000000"></label>
+          <label>杠杆上限 · 倍<input type="number" id="maxLev" value="2" min="1" max="125"></label>
+        </div>
+        <p>限制买入和开仓，杠杆沿用 OKX 设置。修改后请刷新账户。</p>
+      </section>
+      <section>
+        <h3>限价委托 <small id="ticketSymbol"></small></h3>
+        <form id="spot">
+          <div class="fields">
+            <label>交易方向<select id="direction"></select></label>
+            <label id="marginLabel">保证金模式<select id="marginMode"><option value="isolated">逐仓</option><option value="cross">全仓</option></select></label>
+          </div>
+          <label>委托价格<input id="limitPrice" required inputmode="decimal"></label>
+          <label>委托数量<input id="quantity" required inputmode="decimal"></label>
+          <p id="estimate"></p>
+          <button id="submitSpot" disabled>核对委托</button>
+        </form>
+      </section>
+      <section id="paperSettings">
+        <h3>模拟资金设置</h3>
+        <div class="fields">
+          <label>初始本金 · USDT<input type="number" id="capital" min="1" max="1000000000" value="100000"></label>
+          <label>合约杠杆 · 倍<input type="number" id="paperLev" min="1" max="125" value="5"></label>
+        </div>
+        <p>重置将清空本地持仓、委托与成交。按买卖一价模拟，不含手续费、强平及交割结算。</p>
+        <button id="resetPaper">重置模拟账户</button>
+      </section>
+    </div>
+  </div>
+</div>
+</div>

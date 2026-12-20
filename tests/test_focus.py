@@ -13,7 +13,9 @@ client = TestClient(app)
 def test_focus_page():
     page = client.get("/focus").text
     assert "lightweight-charts" not in page and "m15Chart" not in page
-    for tab in ("decision", "position", "timeline", "settings"):
+    assert 'id="tab-exchange"' not in client.get("/").text
+    assert 'id="openOk"' not in page and 'id="accessCode"' not in page
+    for tab in ("exchange", "decision", "position", "timeline", "settings"):
         assert f'id="tab-{tab}"' in page
 
 

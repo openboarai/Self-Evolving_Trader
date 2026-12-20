@@ -4,7 +4,7 @@ import hashlib
 import hmac
 import json
 import threading
-from pathlib import Path
+from ipaddress import ip_address
 from decimal import Decimal
 from web.paper import paper, unit
 import re
@@ -96,14 +96,13 @@ def console(a: Action, request: Request, response: Response):
     origin = request.headers.get("origin", "")
     if origin not in ("http://" + host, "https://" + host):
         raise HTTPException(403, "需要同源访问")
-    access = Path(__file__).resolve().parents[1] / "data" / "okx-access.txt"
-    if access.exists():
-        allowed, _, token = access.read_text(encoding="utf8").strip().partition("\n")
-        supplied = request.headers.get("x-trader-access", "")
-        if origin != allowed or len(token) < 32 or not hmac.compare_digest(token.encode(), supplied.encode()):
-            raise HTTPException(403, "请核对 NAS 地址和访问码（data/okx-access.txt 第二行）")
-    elif host not in ("localhost:8777", "127.0.0.1:8777") or not request.client or request.client.host not in ("127.0.0.1", "::1"):
-        raise HTTPException(403, "未启用 NAS 访问")
+    if host != "localhost:8777":
+        try:
+            address = ip_address(host.split(":")[0])
+        except ValueError:
+            raise HTTPException(403, "请使用 NAS 内网 IP 地址") from None
+        if not address.is_private or not host.endswith(":8777"):
+            raise HTTPException(403, "仅支持内网访问")
     response.headers["Cache-Control"] = "no-store"
     if a.action == "place":
         if not all(re.fullmatch(r"[0-9]{1,16}(?:\.[0-9]{1,18})?", x) and Decimal(x) > 0
@@ -121,6 +120,9 @@ def console(a: Action, request: Request, response: Response):
 
 def private_action(a):
     global credentials, revision
+    if a.action != "save" and (not credentials or not hmac.compare_digest(
+            a.revision.encode(), revision.encode())):
+        raise HTTPException(403, "请在当前标签页配置 API，或重新应用密钥")
     if a.action in ("save", "clear"):
         keys = tuple(x.strip() for x in a.keys or [])
         if a.action == "save" and (len(keys) != 3 or not all(
@@ -128,7 +130,8 @@ def private_action(a):
             raise HTTPException(400, "请完整填写三项密钥")
         credentials = keys if a.action == "save" else ()
         revision = uuid4().hex
-        return {"configured": bool(credentials)}
+        return {"configured": bool(credentials), "revision": revision if credentials else ""}
+
     if a.action == "probe":
         result = {}
         for env in ("live", "demo"):
@@ -157,8 +160,6 @@ def private_action(a):
                            for row in account.get("details", [])],
                 "orders": [{k: row.get(k) for k in ("ordId", "side", "px", "sz", "accFillSz", "posSide", "tdMode")}
                            for row in orders]}
-    if a.revision != revision:
-        raise HTTPException(409, "密钥已变更，请重新刷新账户")
     if not enabled or (a.mode == "live" and a.confirmation != "实盘确认"):
         raise HTTPException(403, "实盘未开启或未确认")
     if a.action == "cancel":

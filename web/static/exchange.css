@@ -1,0 +1,42 @@
+.focus .tabs {grid-template-columns:repeat(6,minmax(0,1fr))}
+.focus .tab-thumb {width:calc((100% - 8px)/6)}
+#ok {--edge:#273646;--muted:#94a9bd;--mint:#64dfc7;color:#e1eaf6;font:14px/1.55 system-ui;overflow-wrap:anywhere}
+#ok [hidden]{display:none!important}
+#ok header,#ok footer,#ok h3,#ok #review {display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+#ok strong {font-size:18px;margin-right:auto}
+#ok small,#ok label,#ok p {color:var(--muted);font-size:13px;font-weight:400}
+#ok h3 {font-size:15px;justify-content:space-between;margin:0 0 12px}
+#ok :is(input,select,button) {font:inherit;color:#deebfa;border:1px solid #35495d;background:#101c2b;border-radius:8px;padding:9px 11px;min-width:0;max-width:100%;box-sizing:border-box}
+#ok :is(button,select,summary) {cursor:pointer}
+#ok summary {font-weight:600;color:var(--mint)}
+#ok button {color:var(--mint);background:#102d30;border-color:#205453}
+#ok button:hover {border-color:currentColor}
+#ok button:disabled {opacity:.45;cursor:default}
+#ok :is(input,select):focus {outline:1px solid var(--mint)}
+#ok label {display:block;flex:1;min-width:0}
+#ok label :is(input:not([type=checkbox]),select) {display:block;width:100%;margin-top:5px;color:#eff7ff;font-size:14px}
+#ok input[type=checkbox]{accent-color:#fc987e}
+#ok .exchange-grid {display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:14px}
+#ok section,#ok #review {padding:17px;background:#0e1723;border:1px solid var(--edge);border-radius:13px;margin-bottom:12px}
+#ok .fields {display:flex;gap:10px}
+#ok form {display:grid;gap:12px}
+#ok #submitSpot,#ok #accept {background:var(--mint);color:#06221f;font-weight:700}
+#ok p,#ok footer {margin:12px 0 0}
+#ok output {display:block;color:#e3bf82;padding:12px 2px;min-height:44px}
+#ok #review {border-color:#b39763}
+#ok #review strong {font-size:14px}
+#ok.live {--mint:#ffab90}
+#ok.live #environment,#ok #liveSwitch {border-color:#b87058;color:#ffb194}
+#ok .row {display:flex;align-items:center;justify-content:space-between;gap:6px;padding:9px 0;border-top:1px solid var(--edge);font-variant-numeric:tabular-nums}
+#ok .row button {flex:none;padding:4px 9px}
+#ok .metrics {display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:10px;margin-bottom:15px}
+#ok .metrics b {display:block;color:var(--mint);font-size:18px;font-variant-numeric:tabular-nums}
+@media(max-width:760px){
+ #ok .exchange-grid {grid-template-columns:minmax(0,1fr);gap:0}
+ #ok header>* {flex:1 1 40%}
+ #ok header strong {flex-basis:100%}
+ #ok section {padding:12px}
+ #ok .fields {flex-wrap:wrap}
+ #ok .fields label {flex-basis:110px}
+ .focus .tabs .tab {font-size:12px;min-width:0}
+}

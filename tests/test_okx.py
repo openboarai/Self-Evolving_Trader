@@ -33,6 +33,7 @@ def test_okx(monkeypatch):
     body["live_enabled"] = True
     assert post().status_code == 403
     assert post(mode="demo", size="-1").status_code == 400
+    assert post(action="account", revision="").status_code == 403
     assert not calls
     assert post(action="probe").json() == {"live":"余额查询通过", "demo":"余额查询通过"}
     assert [c[0]["x-simulated-trading"] for c in calls] == ["0","1"]
