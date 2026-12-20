@@ -8,12 +8,16 @@ from functools import lru_cache
 
 import httpx
 from web.okx_network import okx_options
+from web.okx_auto import snapshot, instrument
+from uuid import uuid4
 from fastapi import HTTPException
 
 FILE = Path(os.getenv("LOCALAPPDATA") or Path.home()) / "SelfEvolvingTrader" / "paper.json"
 if os.name != "nt":
     FILE = Path(__file__).resolve().parents[1] / "data" / "okx-paper.json"
 lock = threading.RLock()
+follower = None
+follow_status = "未开启"
 
 
 def public(path):
@@ -88,16 +92,102 @@ def available(book):
     return book["cash"] - sum(o["reserve"] for o in book["orders"])
 
 
-def paper(a, oid):
+def stop_follow(message="已停止，已有持仓请手动处理"):
+    global follower, follow_status
+    follower = None
+    follow_status = message
+
+
+def follow_step(engine, interval, previous, token):
+    global follow_status
+    current, desired = snapshot(engine)
+    if current != interval or desired * previous < 0 or (previous and abs(desired) > abs(previous)):
+        raise HTTPException(409, "策略周期或方向已变化")
+    if desired == previous or engine.queue:
+        return previous
+    factor = unit(instrument)
+    tick = public("market/ticker?instId=" + instrument)
+    buy = desired > previous
+    price = float(tick["askPx" if buy else "bidPx"])
+    with lock:
+        if follower is not token:
+            return previous
+        if snapshot(engine) != (current, desired) or engine.queue:
+            raise HTTPException(409, "策略状态已变化")
+        b = read()
+        key = instrument + (" 多" if (previous or desired) > 0 else " 空")
+        held = b["positions"].get(key, {}).get("pos", 0)
+        if b.get("paused") or held != abs(previous)/100 or not price > 0:
+            raise HTTPException(409, "持仓或行情异常")
+        size = abs(desired - previous)/100
+        reserve = 0 if previous else price * size * factor / b["leverage"]
+        if reserve > available(b):
+            raise HTTPException(409, "可用资金不足")
+        order = dict(ordId="ai"+uuid4().hex[:28], instId=instrument, key=key,
+                     side="buy" if buy else "sell", close=bool(previous), sz=size,
+                     px=price, unit=factor, lever=b["leverage"], reserve=reserve)
+        b["orders"].append(order)
+        match(b, instrument, tick)
+        if order in b["orders"]:
+            raise HTTPException(409, "本地撮合未成交")
+        save(b)
+        follow_status = f"跟单中 · {order['side']} {size} 张 · 成交价 {price}"
+        return desired
+
+
+def follow_loop(engine, interval, token):
+    previous = 0
+    while follower is token:
+        time.sleep(1)
+        try:
+            previous = follow_step(engine, interval, previous, token)
+        except Exception as exc:
+            with lock:
+                if follower is token:
+                    reason = exc.detail if isinstance(exc, HTTPException) else "状态异常"
+                    stop_follow(f"已停止 · {reason}，请核对本地持仓")
+            return
+
+
+def paper(a, oid, engine=None):
+    global follower, follow_status
     symbol = a.instrument
     if not (symbol.endswith("-USDT") or "-USDT-" in symbol):
         raise HTTPException(400, "模拟账户仅支持 USDT")
+    if a.action == "place":
+        with lock:
+            if read().get("paused"):
+                raise HTTPException(409, "本地撮合已暂停")
     ticker = public("market/ticker?instId=" + symbol) if a.action == "place" else None
     factor = unit(symbol) if ticker else None
     with lock:
         b = read()
+        if a.action in ("start", "stop", "status", "pause", "resume"):
+            if a.action == "start":
+                if not engine or follower or b.get("paused"):
+                    raise HTTPException(409, "请确认单市场模式、撮合已开启且未跟单")
+                interval, held = snapshot(engine)
+                if (held or engine.queue or not engine.runner
+                        or any(k.startswith(instrument + " ") for k in b["positions"])
+                        or any(o["instId"] == instrument for o in b["orders"])):
+                    raise HTTPException(409, "请等待策略与本地 BTC 永续均空仓、无本地挂单且同步完成")
+                follower = object()
+                follow_status = f"跟单中 · BTCUSDT {interval} · 等待新仓"
+                threading.Thread(target=follow_loop, args=(engine, interval, follower), daemon=True).start()
+            elif a.action in ("pause", "resume"):
+                b["paused"] = a.action == "pause"
+                save(b)
+                if b["paused"]:
+                    stop_follow()
+            elif a.action == "stop":
+                stop_follow()
+            return dict(running=bool(follower), status=follow_status, paused=b.get("paused", False))
+        if follower and (a.action == "reset" or (symbol == instrument and a.action in ("place", "cancel"))):
+            raise HTTPException(409, "请先停止本地 AI 跟单")
+        if b.get("paused") and a.action == "place":
+            raise HTTPException(409, "本地撮合已暂停")
         if a.action == "reset":
-            save(fresh(a.capital, a.leverage))
+            save(dict(fresh(a.capital, a.leverage), paused=b.get("paused", False)))
             return {"id":"模拟账户已重置"}
         if a.action == "account":
             return dict(enabled=True, equity=b["cash"] + sum(p["cost"] for p in b["positions"].values()),
@@ -137,12 +227,15 @@ def monitor():
     while True:
         time.sleep(3)
         with lock:
-            symbols = {o["instId"] for o in read()["orders"]}
+            book = read()
+            symbols = set() if book.get("paused") else {o["instId"] for o in book["orders"]}
         for symbol in symbols:
             try:
                 tick = public("market/ticker?instId=" + symbol)
                 with lock:
                     b = read()
+                    if b.get("paused"):
+                        break
                     count = len(b["orders"])
                     match(b, symbol, tick)
                     if len(b["orders"]) != count:

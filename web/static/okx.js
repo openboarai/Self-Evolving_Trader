@@ -15,7 +15,16 @@
   const number = n => Number(n).toLocaleString("en-US",{maximumFractionDigits:10});
   const label = field => field.selectedOptions[0].text;
   let busy = false, enabled = false, pending = null;
-  let revision = sessionStorage.getItem("okxSession") || "";
+  const session = env => sessionStorage.getItem("okxSession."+env) || "";
+  const vaultKey = env => "okxVault."+env;
+  function showKeys() {
+    $("keyTitle").textContent = label(mode)+" · API 连接与权限";
+    $("keyState").textContent = ["demo","live"].map(env =>
+      (env === "demo" ? "模拟" : "实盘") + (localStorage.getItem(vaultKey(env)) ? "已加密保存" : "无加密副本")
+    ).join(" ｜ ");
+    $("legacyKeys").hidden = !localStorage.getItem("okxVault");
+    $("demoFollow").hidden = live();
+  }
   function report(message) { status.textContent = message; }
   function lock(value) {
     busy = value;
@@ -24,8 +33,10 @@
   }
   async function send(body) {
     const res = await fetch("/api/okx", {method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({...body,revision})});
+      body:JSON.stringify({...body,revision:session(body.mode)})});
     const data = await res.json();
+    if (res.status === 403 && data.detail?.includes?.("当前标签页"))
+      sessionStorage.removeItem("okxSession."+body.mode);
     if (!res.ok) throw Error(typeof data.detail === "string" ? data.detail : "请检查输入的数值和范围");
     return data;
   }
@@ -87,7 +98,11 @@
     pair.placeholder = "BTC-USDT-YYMMDD";
     reset();
   };
-  mode.onchange = () => { allow.checked = false; reset(); if (paper() || revision) request("account"); else report("请先在交易所页应用对应环境的 API 密钥。"); };
+  mode.onchange = () => {
+    keys.forEach(x => x.value = "");
+    $("vaultPassword").value = "";
+    allow.checked = false; reset(); showKeys();
+    if (paper() || session(mode.value)) request("account"); else report("请先在交易所页应用对应环境的 API 密钥。"); };
   pair.oninput = allow.onchange = $("maxOrder").oninput = $("maxLev").oninput = reset;
   function row(id,text) {
     const div = document.createElement("div");
@@ -142,13 +157,17 @@
       }
     });
   }
-  async function configure(action) {
+  async function configure(action, legacy=false) {
     if (busy) return;
-    const body = {action,mode:"paper",instrument:"BTC-USDT"};
+    const env = mode.value;
+    const body = {action,mode:env,instrument:"BTC-USDT"};
     if (action === "save") body.keys = keys.map(x => x.value);
     if (["save","unlock"].includes(action)) body.password = $("vaultPassword").value;
     $("vaultPassword").value = "";
-    if (action === "unlock") body.token = localStorage.getItem("okxVault") || "";
+    if (action === "unlock") {
+      body.token = localStorage.getItem(legacy ? "okxVault" : vaultKey(env));
+      if (!body.token) return report("当前环境没有加密副本");
+    }
     if (action === "reset") Object.assign(body,{instrument:pair.value.trim().toUpperCase(),capital:+$("capital").value,leverage:+$("paperLev").value});
     keys.forEach(x => x.value = "");
     allow.checked = false;
@@ -158,32 +177,40 @@
     try {
       const result = await send(body);
       if (["save","unlock","clear"].includes(action)) {
-        revision = result.revision;
-        sessionStorage.setItem("okxSession",revision);
-        if (result.token) localStorage.setItem("okxVault",result.token);
-        else if (action !== "unlock") localStorage.removeItem("okxVault");
-        $("autoState").textContent = "未开启";
+        sessionStorage.setItem("okxSession."+env,result.revision);
+        if (result.token) localStorage.setItem(vaultKey(env),result.token);
+        if (action === "clear") localStorage.removeItem(vaultKey(env));
+        if (legacy && result.token) localStorage.removeItem("okxVault");
+        if (env === "demo") $("autoState").textContent = result.revision ? "正在读取跟单状态…" : "等待连接";
+        showKeys();
       }
       if (action === "reset") {
         render(await send({...body,action:"account"}),pair.value);
       }
-      report(action === "probe" ? "实盘：" + result.live + " ｜ 官方模拟：" + result.demo :
+      report(action === "probe" ? label(mode)+" · "+result.message :
         {save:result.token ? "密钥已应用并在此浏览器加密保存" : "密钥仅在内存中生效",unlock:"已解锁，请刷新账户",clear:"密钥已清除",reset:"本地模拟已重置"}[action]);
     } catch(e) { report(e.message); } finally { lock(false); }
   }
   $("saveKeys").onclick = () => configure("save");
   $("probeKeys").onclick = () => configure("probe");
   $("unlockKeys").onclick = () => configure("unlock");
-  $("clearKeys").onclick = () => review("清除此浏览器加密副本及当前会话密钥？跟单将停止，委托和仓位仍有效。",false,()=>{
-    localStorage.removeItem("okxVault");
-    if (revision) configure("clear"); else report("已删除浏览器副本");
+  $("demoKeys").onclick = () => { mode.value="demo"; mode.onchange(); };
+  $("liveKeys").onclick = () => { mode.value="live"; mode.onchange(); };
+  $("legacyKeys").onclick = () => review("确认旧密钥属于"+label(mode)+"？导入会覆盖该环境副本并移除旧版副本。",false,()=>configure("unlock",true));
+  $("clearKeys").onclick = () => review("仅清除"+label(mode)+"的密钥和此浏览器副本？已有委托和仓位仍有效。",false,()=>{
+    if (session(mode.value)) configure("clear");
+    else { localStorage.removeItem(vaultKey(mode.value)); showKeys(); report("已删除当前环境的浏览器副本"); }
   });
+  let checking = false;
   async function follow(action) {
-    if (action === "status" && (busy || !revision || desk !== "exchange")) return;
+    if (busy || (action === "status" && (checking || !session("demo") || desk !== "exchange" || live()))) return;
+    if (action === "status") checking = true;
+    else lock(true);
     try {
       const data = await send({action,mode:"demo",instrument:"BTC-USDT-SWAP"});
       $("autoState").textContent = data.status;
-    } catch(e) { $("autoState").textContent = e.message; }
+    } catch(e) { $("autoState").textContent = e.message; if (action !== "status") report(e.message); }
+    finally { if (action === "status") checking = false; else lock(false); }
   }
   $("autoStart").onclick = () => {
     if (mode.value !== "demo" || pair.value !== "BTC-USDT-SWAP" || product.value !== "swap")
@@ -191,7 +218,32 @@
     review("确认开启 BTC 官方模拟市价跟单？暂停或重启后须自行核对和平仓。",false,()=>follow("start"));
   };
   $("autoStop").onclick = () => follow("stop");
-  setInterval(()=>follow("status"),5000);
+  let paperVersion = 0;
+  async function paperControl(action) {
+    if (desk !== "paper" || (action === "status" && busy)) return;
+    const version = ++paperVersion;
+    if (action !== "status") lock(true);
+    try {
+      const data = await send({mode:"paper",action,instrument:"BTC-USDT-SWAP"});
+      if (version !== paperVersion) return;
+      $("paperState").textContent = (data.paused ? "撮合暂停" : "撮合开启")+" ｜ "+data.status;
+      $("paperMatch").textContent = data.paused ? "恢复撮合" : "暂停撮合";
+      $("paperMatch").dataset.action = data.paused ? "resume" : "pause";
+      $("paperStart").hidden = data.running || data.paused;
+      $("paperStop").hidden = !data.running;
+      if (action !== "status") report($("paperState").textContent);
+    } catch(e) { report(e.message); }
+    finally { if (action !== "status") lock(false); }
+  }
+  $("paperMatch").onclick = () => {
+    const action = $("paperMatch").dataset.action;
+    if (action) review(action === "pause" ? "暂停共享账户撮合并停止本地跟单？" : "恢复撮合？已有挂单可能立即成交。",false,()=>paperControl(action));
+  };
+  $("paperStart").onclick = () => review("开启本地 BTC 永续模拟跟单？关闭页面后继续，停止不会平仓。",false,()=>{
+    product.value="swap"; pair.value="BTC-USDT-SWAP"; reset(); paperControl("start");
+  });
+  $("paperStop").onclick = () => paperControl("stop");
+  setInterval(()=>{ follow("status"); paperControl("status"); },5000);
   $("resetPaper").onclick = () => review("清空共享本地模拟账户的全部持仓、挂单与成交记录，重置为 "+$("capital").value+" USDT，"+$("paperLev").value+" 倍杠杆？",false,()=>configure("reset"));
   function request(action,order_id="",description="") {
     if (busy) return;
@@ -274,11 +326,13 @@
     mode.hidden = local;
     $("connection").hidden = !account;
     $("okKeys").open = account;
+    if (account) showKeys();
     $("ordersPanel").hidden = $("ticketPanel").hidden = account;
     [$("deskTitle").textContent, $("deskHint").textContent] = desks[desk];
     reset();
+    if (local) paperControl("status");
     if (local && pair.value.trim()) request("account");
-    else if (!local && !revision) report("请先在交易所页应用对应环境的 API 密钥。");
+    else if (!local && !session(mode.value)) report("请先在交易所页应用对应环境的 API 密钥。");
   });
   reset();
 })();

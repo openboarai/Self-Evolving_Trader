@@ -22,9 +22,10 @@ def test_okx(monkeypatch):
         return httpx.Response(200, json={"code": "0", "data": [{"ordId": "123", "sCode":"0"}]})
 
     monkeypatch.setattr(okx.httpx, "request", fake)
-    monkeypatch.setattr(okx, "credentials", ("ONE", "secret", "test"))
+    monkeypatch.setattr(okx, "sessions", {"live": (("ONE", "secret", "test"), "L"),
+                                          "demo": (("TWO", "secret", "test"), "D")})
     body = dict(mode="live", action="place", instrument="BTC-USDT", price="1", size="0.1",
-                revision=okx.revision)
+                revision="L")
     def post(**changes):
         return client.post("/api/okx", json={**body, **changes}, headers={"origin": origin})
 
@@ -35,12 +36,15 @@ def test_okx(monkeypatch):
     assert post(mode="demo", size="-1").status_code == 400
     assert post(action="account", revision="").status_code == 403
     assert not calls
-    assert post(action="probe").json() == {"live":"余额查询通过", "demo":"余额查询通过"}
+    assert post(mode="demo", action="probe").status_code == 403
+    assert post(action="probe").is_success
+    assert post(mode="demo", revision="D", action="probe").is_success
+    assert [c[0]["OK-ACCESS-KEY"] for c in calls] == ["ONE", "TWO"]
     assert [c[0]["x-simulated-trading"] for c in calls] == ["0","1"]
     assert post(price="1000",confirmation="实盘确认").status_code == 400
-    assert post(mode="demo").json()["id"] == "123"
+    assert post(mode="demo", revision="D").json()["id"] == "123"
     headers, path, order = calls[-1]
-    assert headers["x-simulated-trading"] == "1" and headers["OK-ACCESS-KEY"] == "ONE"
+    assert headers["x-simulated-trading"] == "1" and headers["OK-ACCESS-KEY"] == "TWO"
     assert order["tdMode"] == "cash" and order["ordType"] == "limit"
     assert post(action="cancel", order_id="123", confirmation="实盘确认").is_success
     assert calls[-1][0]["x-simulated-trading"] == "0" and calls[-1][1].endswith("cancel-order")
@@ -48,7 +52,7 @@ def test_okx(monkeypatch):
     assert "orders-pending" in calls[-1][1]
     monkeypatch.setattr(okx.httpx, "request", lambda *a, **kw: httpx.Response(200, json={
         "code":"1", "data":[{"sCode":"51000", "sMsg":"invalid"}]}))
-    assert post(mode="demo").status_code == 502
+    assert post(mode="demo", revision="D").status_code == 502
 
 def test_contract_directions():
     for intent, side, position in [
@@ -151,3 +155,70 @@ def test_auto_demo(monkeypatch):
     assert [(o["side"], o["sz"], o["reduceOnly"]) for o in orders] == [
         ("buy", "0.02", False), ("sell", "0.01", True), ("sell", "0.01", True)]
     assert held == 0
+
+
+def test_environment_isolation(monkeypatch):
+    import pytest
+    monkeypatch.setattr(okx, "sessions", {})
+    def call(env, action, **kw):
+        return okx.private_action(okx.Action(mode=env, action=action, instrument="BTC-USDT", **kw))
+    demo = call("demo", "save", keys=["demo", "s", "p"])
+    live = call("live", "save", keys=["live", "s", "p"])
+    with pytest.raises(okx.HTTPException):
+        call("live", "clear", revision=demo["revision"])
+    with pytest.raises(okx.HTTPException):
+        call("live", "stop", revision=live["revision"])
+    call("live", "clear", revision=live["revision"])
+    assert okx.sessions["demo"] == (("demo", "s", "p"), demo["revision"])
+    assert not okx.sessions["live"][0]
+    assert call("demo", "status", revision=demo["revision"])["running"] is False
+
+
+def test_bound_vault(monkeypatch):
+    import pytest
+    pytest.importorskip("Cryptodome")
+    monkeypatch.setattr(okx, "sessions", {})
+    a = okx.Action(mode="demo", action="save", instrument="BTC-USDT",
+                   keys=["dummy", "test", "fake"], password="test-password")
+    a.token = okx.private_action(a)["token"]
+    a.mode, a.action, a.keys = "live", "unlock", None
+    with pytest.raises(okx.HTTPException):
+        okx.private_action(a)
+    assert "live" not in okx.sessions
+    a.mode = "demo"
+    assert okx.private_action(a)["configured"]
+
+
+def test_local_follow(monkeypatch, tmp_path):
+    from web import paper
+    import time
+    import threading
+    import pytest
+    from types import SimpleNamespace as Obj
+    token = object()
+    monkeypatch.setattr(paper, "FILE", tmp_path / "local.json")
+    monkeypatch.setattr(paper, "follower", token)
+    monkeypatch.setattr(paper, "follow_status", "")
+    monkeypatch.setattr(paper, "unit", lambda symbol: 0.01)
+    monkeypatch.setattr(paper, "public", lambda path: dict(askPx="100", bidPx="99", ts=int(time.time()*1000)))
+    pos = Obj(side="sell", half_closed=False)
+    engine = Obj(lock=threading.Lock(), source="binance", symbol="BTCUSDT", interval="1m",
+                 paused=False, switch_req=None, queue=[], forming={"time": time.time()}, tf_sec=60,
+                 runner=Obj(done=False, state=Obj(position=pos)))
+    a = okx.Action(mode="paper", action="reset", instrument=paper.instrument)
+    with pytest.raises(okx.HTTPException):
+        paper.paper(a, "1")
+    assert paper.follow_step(engine, "1m", 0, token) == -2
+    assert paper.follow_step(engine, "1m", -2, token) == -2
+    pos.half_closed = True
+    assert paper.follow_step(engine, "1m", -2, token) == -1
+    engine.runner.done = True
+    assert paper.follow_step(engine, "1m", -1, token) == 0
+    assert not paper.read()["positions"] and len(paper.read()["fills"]) == 3
+    a.action = "pause"
+    assert paper.paper(a, "1")["paused"] and not paper.follower
+    a.action = "reset"
+    paper.paper(a, "1")
+    assert paper.read()["paused"]
+    a.action = "resume"
+    assert not paper.paper(a, "1")["paused"]

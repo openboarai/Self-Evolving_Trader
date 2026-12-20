@@ -25,14 +25,13 @@ router = APIRouter(prefix="/api/okx")
 
 
 guard = threading.Lock()
-credentials = ()
-revision = uuid4().hex
+sessions = {}
 
 
 class Action(BaseModel):
     mode: Literal["demo", "live", "paper"]
     action: Literal["account", "place", "cancel", "reset", "save", "clear", "probe",
-                    "unlock", "start", "stop", "status"]
+                    "unlock", "start", "stop", "status", "pause", "resume"]
     password: str = Field(default="", max_length=256)
     token: str = Field(default="", max_length=4096)
     keys: list[str] | None = None
@@ -53,6 +52,7 @@ class Action(BaseModel):
 
 
 def exchange(mode, path, payload=None):
+    credentials, _ = sessions.get(mode, ((), ""))
     if not credentials:
         raise HTTPException(409, "请先编辑并应用 API 密钥")
     key, secret, phrase = credentials
@@ -91,6 +91,8 @@ def request_rows(method, path, body, headers):
         first = rows[0] if rows else {}
         if not res.is_success or data.get("code") != "0" or first.get("sCode", "0") != "0":
             code = first.get("sCode") or data.get("code")
+            if str(code) == "50101":
+                raise HTTPException(502, "OKX 50101 · 密钥与当前环境不匹配，请分别配置实盘和官方模拟密钥")
             raise HTTPException(502, f"OKX {code} {first.get('sMsg') or data.get('msg', '')}")
         if not rows and "orders-pending" not in path and "/account/positions?" not in path:
             raise ValueError()
@@ -152,16 +154,22 @@ def console(a: Action, request: Request, response: Response):
             raise HTTPException(400, "价格和数量须为正数")
         if bool(a.intent) != (a.instrument.count("-") == 2):
             raise HTTPException(400, "合约方向与产品不匹配")
-    if a.mode == "paper" and a.action in ("reset", "place", "account", "cancel"):
-        return paper(a, uuid4().hex)
-    if a.action == "reset":
-        raise HTTPException(400, "仅支持重置本地模拟")
+    if a.mode == "paper":
+        if a.action not in ("reset", "place", "account", "cancel", "start", "stop", "status", "pause", "resume"):
+            raise HTTPException(400, "本地模拟不使用密钥")
+        return paper(a, uuid4().hex, getattr(request.app.state, "okx_engine", None))
+    if a.action in ("reset", "pause", "resume"):
+        raise HTTPException(400, "仅用于本地模拟")
     with guard:
         return private_action(a, getattr(request.app.state, "okx_engine", None))
 
 
 def private_action(a, engine=None):
-    global credentials, revision
+    if a.mode not in ("live", "demo"):
+        raise HTTPException(400, "本地模拟不使用 OKX 密钥")
+    credentials, revision = sessions.get(a.mode, ((), ""))
+    if a.mode == "live" and a.action in ("start", "stop", "status"):
+        raise HTTPException(403, "实盘不支持自动跟单")
     if a.action not in ("save", "unlock") and (not credentials or not hmac.compare_digest(
             a.revision.encode(), revision.encode())):
         raise HTTPException(403, "请在当前标签页配置 API，或重新应用密钥")
@@ -169,15 +177,22 @@ def private_action(a, engine=None):
         keys = tuple(x.strip() for x in a.keys or [])
         if a.action == "unlock":
             keys = vault(a.password, token=a.token)
-        if okx_auto.binding and a.revision != revision and keys != credentials:
-            raise HTTPException(409, "请先在原标签页停止跟单或解锁原密钥")
+            if len(keys) == 4:
+                env, *items = keys
+                if env != a.mode:
+                    raise HTTPException(400, "加密副本属于另一环境")
+                keys = tuple(items)
+        if a.mode == "demo" and okx_auto.binding and (keys != credentials or a.action == "clear"):
+            raise HTTPException(409, "请先停止官方模拟跟单再更换密钥")
         if a.action != "clear" and (len(keys) != 3 or not all(
                 x and x.isascii() and x.isprintable() and len(x) <= 256 for x in keys)):
             raise HTTPException(400, "请完整填写三项密钥")
-        token = vault(a.password, keys=keys) if a.action == "save" and a.password else ""
-        okx_auto.stop("未开启")
+        token = vault(a.password, keys=(a.mode, *keys)) if a.action != "clear" and a.password else ""
+        if a.mode == "demo" and not okx_auto.binding:
+            okx_auto.stop("未开启")
         credentials = keys if a.action != "clear" else ()
         revision = uuid4().hex
+        sessions[a.mode] = credentials, revision
         return {"configured": bool(credentials), "revision": revision if credentials else "", "token": token}
 
     if a.action in ("start", "stop", "status"):
@@ -192,14 +207,8 @@ def private_action(a, engine=None):
         raise HTTPException(409, "请先停止模拟跟单")
 
     if a.action == "probe":
-        result = {}
-        for env in ("live", "demo"):
-            try:
-                exchange(env, "/api/v5/account/balance")
-                result[env] = "余额查询通过"
-            except HTTPException as exc:
-                result[env] = exc.detail
-        return result
+        exchange(a.mode, "/api/v5/account/balance")
+        return {"message": "余额查询通过"}
     enabled = a.mode == "demo" or a.live_enabled
     kind = "SPOT"
     if a.instrument.count("-") == 2:
