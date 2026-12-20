@@ -47,16 +47,15 @@ def start(engine, exchange, guard):
     if binding:
         raise HTTPException(409, "已在跟单")
     interval, held = snapshot(engine)
-    if held or not engine.runner or engine.queue:
-        raise HTTPException(409, "等待策略空仓后再开启")
     if exchange("demo", "/api/v5/account/config")[0]["posMode"] != "net_mode":
         raise HTTPException(409, "模拟账户需使用单向持仓模式")
     check(exchange, 0)
-    if snapshot(engine) != (interval, 0):
+    current, held = snapshot(engine)
+    if current != interval:
         raise HTTPException(409, "策略已变化，请重新开启")
     binding = object()
-    target = 0
-    status = f"运行中 · BTCUSDT {interval} · 等待新仓"
+    target = None if held or engine.queue or not engine.runner else 0
+    status = "已开启 · 等待策略空仓，再跟下一笔新仓" if target is None else f"运行中 · BTCUSDT {interval} · 等待新仓"
     threading.Thread(target=monitor, args=(binding, engine, interval, exchange, guard), daemon=True).start()
 
 
@@ -65,6 +64,11 @@ def sync(engine, interval, exchange):
     if len(engine.queue) == 1 and not engine.paused and not engine.switch_req:
         return
     current, desired = snapshot(engine)
+    if target is None and current == interval:
+        if not desired and not engine.queue:
+            target = 0
+            status = f"运行中 · BTCUSDT {interval} · 等待新仓"
+        return
     if current != interval or target * desired < 0 or (target and abs(desired) > abs(target)):
         raise HTTPException(409, "周期或持仓方向变化")
     if target == desired:

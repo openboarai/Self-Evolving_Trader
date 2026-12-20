@@ -74,18 +74,20 @@ def test_paper(monkeypatch, tmp_path):
     monkeypatch.setattr(paper, "FILE", tmp_path / "book.json")
     monkeypatch.setattr(paper, "unit", lambda symbol: 0.01)
     tick = dict(askPx="100", bidPx="99", ts=str(time.time()*1000).split(".")[0])
-    monkeypatch.setattr(paper, "public", lambda path: tick)
+    tick.update(markPx=100, unit=.01, tiers=[dict(mmr=.004, maxSz=1000, maxLever=100)])
+    monkeypatch.setattr(paper, "market", lambda symbol: tick)
     a = okx.Action(action="place", mode="paper", instrument="BTC-USDT-SWAP",
                    price="101", size="10", intent="openLong")
     paper.paper(a, "1")
-    assert paper.read()["cash"] == 99998
+    assert round(paper.read()["cash"], 6) == 99997.995
     a.intent = "closeLong"
     paper.paper(a, "2")
     assert len(paper.read()["orders"]) == 1
     tick["bidPx"] = "110"
     b = paper.read()
     paper.match(b, a.instrument, tick)
-    assert b["cash"] == 100001
+    assert round(b["cash"], 6) == 100000.09298
+    assert b["fills"][0]["kind"] == "maker" and b["fills"][0]["fill"] == 101
     assert not b["orders"] and not b["positions"]
 
 def test_okx_diagnostics(monkeypatch):
@@ -200,7 +202,8 @@ def test_local_follow(monkeypatch, tmp_path):
     monkeypatch.setattr(paper, "follower", token)
     monkeypatch.setattr(paper, "follow_status", "")
     monkeypatch.setattr(paper, "unit", lambda symbol: 0.01)
-    monkeypatch.setattr(paper, "public", lambda path: dict(askPx="100", bidPx="99", ts=int(time.time()*1000)))
+    monkeypatch.setattr(paper, "market", lambda symbol: dict(askPx="100", bidPx="99", ts=int(time.time()*1000),
+                        unit=.01, markPx=100, tiers=[dict(mmr=.004, maxSz=1000, maxLever=100)]))
     pos = Obj(side="sell", half_closed=False)
     engine = Obj(lock=threading.Lock(), source="binance", symbol="BTCUSDT", interval="1m",
                  paused=False, switch_req=None, queue=[], forming={"time": time.time()}, tf_sec=60,

@@ -22,7 +22,7 @@
       <button type="button" role="switch" id="paperFollow" aria-label="本地 AI 跟单" disabled>读取中</button>
     </div>
     <div class="switch-row">
-      <div><b>本地撮合</b><small>暂停会停止跟单，保留持仓和挂单</small></div>
+      <div><b>本地撮合</b><small>暂停会停止跟单，持仓仍计资金费并可能强平</small></div>
       <button type="button" role="switch" id="paperMatch" aria-label="本地撮合" disabled>读取中</button>
     </div>
     <div id="paperState" role="status">正在读取服务状态…</div>
@@ -101,7 +101,7 @@
           <label>初始本金 · USDT<input type="number" id="capital" min="1" max="1000000000" value="100000"></label>
           <label>合约杠杆 · 倍<input type="number" id="paperLev" min="1" max="125" value="5"></label>
         </div>
-        <p>重置将清空本地持仓、委托与成交。按买卖一价模拟，不含手续费、强平及交割结算。</p>
+        <p>重置将清空本地持仓、委托与成交。合约挂单 / 吃单费率 0.02% / 0.05%，现货 0.08% / 0.10%。按公开标记价模拟逐仓强平，永续使用历史结算费率。不含深度及到期交割。</p>
         <button id="resetPaper">重置模拟账户</button>
       </section>
     </div>

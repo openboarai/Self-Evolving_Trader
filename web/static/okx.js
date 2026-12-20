@@ -118,7 +118,7 @@
     $(id).append(div);
     return div;
   }
-  function render(data, instrument) {
+  function render(data, instrument, background=false) {
     enabled = desk !== "exchange" && data.enabled && (!live() || allow.checked);
     $("asOf").textContent = label(mode) + " · " + new Date().toLocaleTimeString();
     const metrics = document.createElement("div");
@@ -132,15 +132,38 @@
       metrics.append(small);
     }
     if (paper()) {
-      metric("本金 · USDT",data.capital);
+      metric("账户权益 · USDT",data.equity);
       metric("可用 · USDT",data.cash);
-      metric("已实现盈亏",data.equity-data.capital);
-      $("capital").value = data.capital;
-      $("paperLev").value = data.leverage;
-      row("balances","合约杠杆 " + data.leverage + "× · 不含浮动盈亏");
+      metric("浮动盈亏",data.upl || 0);
+      metric("净盈亏",data.equity-data.capital);
+      metric("累计手续费",data.fees || 0);
+      metric("资金费净收入",data.funding || 0);
+      if (!background) {
+        $("capital").value = data.capital;
+        $("paperLev").value = data.leverage;
+      }
+      row("balances","本金 "+number(data.capital)+" · 逐仓 "+data.leverage+"× · 强平/减仓 "+(data.liquidations || 0)+" 次");
+      for (const [symbol,msg] of Object.entries(data.warnings || {}))
+        row("balances",symbol+" · "+msg).style.color="#ffb49d";
       if (!Object.keys(data.positions).length) row("balances","暂无持仓");
-      for (const [key,p] of Object.entries(data.positions))
-        row("balances",key+"　"+number(p.pos)+"　均价 "+number(p.avgPx));
+      for (const [key,p] of Object.entries(data.positions)) {
+        row("balances",key+"　"+number(p.pos)+"　均价 "+number(p.avgPx)+"　浮盈亏 "+number(p.upl || 0));
+        if (p.mark) row("balances","标记价 "+number(p.mark)+" · 更新于 "+new Date(p.markTime).toLocaleTimeString());
+        if (p.liqPx != null) {
+          const risk = row("balances","逐仓保证金 "+number(p.cost)+" · 预估强平价 "+number(p.liqPx)+" · 保证金率 "+(p.marginRatio*100).toFixed(2)+"%");
+          if (p.marginRatio < 1.5) risk.style.color="#ffb49d";
+        }
+        if (p.fundingTime) row("balances","预计资金费率 "+(p.fundingRate*100).toFixed(5)+"% · 下次结算 "+new Date(p.fundingTime).toLocaleString());
+      }
+      for (const f of data.fills || []) {
+        const when = f.ts ? new Date(f.ts).toLocaleTimeString()+" " : "";
+        const type = {maker:"挂单成交",taker:"吃单成交",liquidation:"强平减仓"}[f.kind] || "成交";
+        const detail = f.kind === "funding" ? "资金费 "+number(f.amount)+" USDT" :
+          type+" "+(f.close || f.kind === "liquidation" ? "平" : "开")+number(f.sz)+" @ "+number(f.fill)
+          +(f.fee != null ? " · 手续费 "+number(f.fee) : "");
+        const line = row("balances",when+f.key+" · "+detail);
+        if (f.kind === "liquidation") line.style.color="#ffb49d";
+      }
     } else {
       metric("交易账户权益 · USD",data.equity);
       data.assets.forEach(a => row("balances",a.ccy+"　可用 "+a.availBal+"　余额 "+a.cashBal));
@@ -222,7 +245,7 @@
   $("autoStart").onclick = () => {
     if (mode.value !== "demo" || pair.value !== "BTC-USDT-SWAP" || product.value !== "swap")
       return report("请选择 OKX 官方模拟、永续合约、BTC-USDT-SWAP");
-    review("确认开启 BTC 官方模拟市价跟单？暂停或重启后须自行核对和平仓。",false,()=>follow("start"));
+    review("确认开启 BTC 官方模拟市价跟单？若策略已有仓位，等待空仓再跟下一笔。暂停或重启后须自行核对和平仓。",false,()=>follow("start"));
   };
   $("autoStop").onclick = () => follow("stop");
   let paperVersion = 0, paperInfo = null;
@@ -256,7 +279,8 @@
       if (typeof data.running !== "boolean" || typeof data.paused !== "boolean") throw Error("无法确认模拟状态");
       paperInfo = data;
       updateSwitches();
-      if (!reading) report(action === "resume" ? "撮合已恢复" : action === "pause" ? "撮合已暂停" : data.status);
+      if (!reading && action === "start") enabled = true;
+      if (!reading) report("");
     } catch(e) {
       if (version !== paperVersion) return;
       paperInfo = null; updateSwitches();
@@ -269,11 +293,20 @@
   };
   $("paperFollow").onclick = () => {
     if (paperInfo.running) return paperControl("stop");
-    review("开启本地 BTC 永续模拟跟单？关闭页面后继续，停止不会平仓。",false,()=>{
+    review("开启本地 BTC 永续模拟跟单？已有策略仓位会等到平仓后再跟下一笔。关闭页面后继续，停止不会平仓。",false,()=>{
       product.value="swap"; pair.value="BTC-USDT-SWAP"; reset(); paperControl("start");
     });
   };
-  setInterval(()=>{ follow("status"); paperControl("status"); },5000);
+  async function refreshPaper() {
+    if (busy || pending || desk !== "paper" || !enabled || document.hidden) return;
+    const instrument = pair.value;
+    try {
+      const data = await send({mode:"paper",action:"account",instrument}, AbortSignal.timeout(4500));
+      if (desk === "paper" && enabled && !busy && !pending && pair.value === instrument)
+        render(data,instrument,true);
+    } catch { if (desk === "paper") $("asOf").textContent = "账户数据未更新"; }
+  }
+  setInterval(()=>{ follow("status"); paperControl("status"); refreshPaper(); },5000);
   window.addEventListener("focus",()=>paperControl("status"));
   $("resetPaper").onclick = () => review("清空共享本地模拟账户的全部持仓、挂单与成交记录，重置为 "+$("capital").value+" USDT，"+$("paperLev").value+" 倍杠杆？",false,()=>configure("reset"));
   function request(action,order_id="",description="") {
