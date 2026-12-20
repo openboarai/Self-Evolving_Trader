@@ -1,12 +1,19 @@
+<template id="tradeTabs">
+  <button class="tab" data-tab="paper">本地模拟</button>
+  <button class="tab" data-tab="trade">手动交易</button>
+</template>
+<div class="tab-page" id="tab-paper"></div>
+<div class="tab-page" id="tab-trade"></div>
 <div class="tab-page" id="tab-exchange">
 <div id="ok">
   <header>
-    <strong>OKX <small>交易账户</small></strong>
-    <select id="environment" aria-label="交易环境"><option value="paper">本地模拟</option><option value="demo">OKX 官方模拟</option><option value="live">实盘 · 真实资金</option></select>
+    <strong id="deskTitle">OKX 账户</strong>
+    <select id="environment" aria-label="交易环境"><option value="demo">OKX 官方模拟</option><option value="live">OKX 实盘 · 真实资金</option></select>
     <select id="product" aria-label="交易品种"><option value="spot">现货</option><option value="swap">永续合约</option><option value="future">交割合约</option></select>
     <input id="pair" aria-label="产品 ID" value="BTC-USDT" spellcheck="false">
     <button id="refreshOk">刷新账户</button>
   </header>
+  <p id="deskHint"></p>
   <output id="okStatus" aria-live="polite"></output>
   <div id="review" hidden>
     <strong id="summary"></strong>
@@ -19,11 +26,13 @@
         <h3>账户概览 <small id="asOf"></small></h3>
         <div id="balances"></div>
       </section>
-      <section>
+      <section id="ordersPanel">
         <h3>当前委托 <small id="orderSymbol"></small></h3>
         <div id="openOrders"></div>
       </section>
-      <section>
+    </div>
+    <div>
+      <section id="connection">
         <details id="okKeys">
           <summary>API 连接与权限</summary>
           <p>单组密钥，仅在当前服务内存中生效。请使用可信网络，勿授权提现。实盘与官方模拟的权限分别检测。</p>
@@ -35,8 +44,6 @@
           <footer><button id="saveKeys">应用密钥</button><button id="probeKeys">检测双环境</button><button id="clearKeys">清除密钥</button></footer>
         </details>
       </section>
-    </div>
-    <div>
       <section id="liveSwitch" hidden>
         <h3>实盘风控 <label><input type="checkbox" id="allowLive"> 允许实盘交易</label></h3>
         <div class="fields">
@@ -45,7 +52,7 @@
         </div>
         <p>限制买入和开仓，杠杆沿用 OKX 设置。修改后请刷新账户。</p>
       </section>
-      <section>
+      <section id="ticketPanel">
         <h3>限价委托 <small id="ticketSymbol"></small></h3>
         <form id="spot">
           <div class="fields">

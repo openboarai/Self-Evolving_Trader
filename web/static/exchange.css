@@ -1,5 +1,5 @@
-.focus .tabs {grid-template-columns:repeat(6,minmax(0,1fr))}
-.focus .tab-thumb {width:calc((100% - 8px)/6)}
+.focus .tabs {grid-template-columns:repeat(8,minmax(0,1fr))}
+.focus .tab-thumb {width:calc((100% - 8px)/8)}
 #ok {--edge:#273646;--muted:#94a9bd;--mint:#64dfc7;color:#e1eaf6;font:14px/1.55 system-ui;overflow-wrap:anywhere}
 #ok [hidden]{display:none!important}
 #ok header,#ok footer,#ok h3,#ok #review {display:flex;align-items:center;flex-wrap:wrap;gap:10px}
@@ -39,4 +39,17 @@
  #ok .fields {flex-wrap:wrap}
  #ok .fields label {flex-basis:110px}
  .focus .tabs .tab {font-size:12px;min-width:0}
+}
+
+.focus .tabs .tab {letter-spacing:0}
+#ok #deskHint {margin-top:10px}
+#ok header #pair {width:180px}
+#ok #connection .fields {display:grid;gap:12px;margin-top:14px}
+#ok #submitSpot {min-height:44px}
+#ok #resetPaper {color:#ffb49d;border-color:#754b42;background:transparent}
+@media(max-width:850px){
+ .focus .tabs {grid-template-columns:repeat(4,minmax(0,1fr));row-gap:3px}
+ .focus .tab-thumb,.focus .tabs svg {display:none}
+ .focus .tabs .tab.active {background:#153639;border-radius:8px;color:#64dfc7}
+ .focus .tabs .tab {min-height:35px}
 }

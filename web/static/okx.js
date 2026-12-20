@@ -3,6 +3,13 @@
   const root = $("ok"), mode = $("environment"), product = $("product"), pair = $("pair");
   const status = $("okStatus"), form = $("spot"), side = $("direction"), margin = $("marginMode");
   const allow = $("allowLive"), keys = ["okKey","okSecret","okPhrase"].map($);
+  for (const name of ["decision", "position", "records", "settings"]) {
+    document.querySelector(`[data-tab="${name}"] svg`)?.after("策略");
+  }
+  const exchangeTab = document.querySelector('[data-tab="exchange"]');
+  exchangeTab.before($("tradeTabs").content);
+  const paperOption = new Option("本地模拟", "paper");
+  let desk = "";
   const paper = () => mode.value === "paper", live = () => mode.value === "live";
   const contract = () => product.value !== "spot";
   const number = n => Number(n).toLocaleString("en-US",{maximumFractionDigits:10});
@@ -59,7 +66,7 @@
     enabled = false;
     form.reset();
     $("marginLabel").hidden = !contract() || paper();
-    $("liveSwitch").hidden = !live();
+    $("liveSwitch").hidden = desk !== "trade" || !live();
     $("paperSettings").hidden = !paper();
     root.classList.toggle("live", live());
     const options = contract() ? {openLong:"开多",openShort:"开空",closeLong:"平多",closeShort:"平空"} : {buy:"买入",sell:"卖出"};
@@ -72,7 +79,7 @@
     $("asOf").textContent = "";
     $("submitSpot").disabled = true;
     estimate();
-    report("请刷新账户后核对委托。此处产品独立于主图。");
+    report("请刷新账户以查询当前产品。");
   }
   product.onchange = () => {
     const base = pair.value.split("-").slice(0,2).join("-") || "BTC-USDT";
@@ -80,7 +87,7 @@
     pair.placeholder = "BTC-USDT-YYMMDD";
     reset();
   };
-  mode.onchange = () => { allow.checked = false; reset(); if (paper() || revision) request("account"); else $("okKeys").open = true; };
+  mode.onchange = () => { allow.checked = false; reset(); if (paper() || revision) request("account"); else report("请先在交易所页应用对应环境的 API 密钥。"); };
   pair.oninput = allow.onchange = $("maxOrder").oninput = $("maxLev").oninput = reset;
   function row(id,text) {
     const div = document.createElement("div");
@@ -90,7 +97,7 @@
     return div;
   }
   function render(data, instrument) {
-    enabled = data.enabled && (!live() || allow.checked);
+    enabled = desk !== "exchange" && data.enabled && (!live() || allow.checked);
     $("asOf").textContent = label(mode) + " · " + new Date().toLocaleTimeString();
     const metrics = document.createElement("div");
     metrics.className = "metrics";
@@ -139,7 +146,7 @@
     if (busy) return;
     const body = {action,mode:"paper",instrument:"BTC-USDT"};
     if (action === "save") body.keys = keys.map(x => x.value);
-    if (action === "reset") Object.assign(body,{capital:+$("capital").value,leverage:+$("paperLev").value});
+    if (action === "reset") Object.assign(body,{instrument:pair.value.trim().toUpperCase(),capital:+$("capital").value,leverage:+$("paperLev").value});
     keys.forEach(x => x.value = "");
     allow.checked = false;
     reset();
@@ -161,7 +168,7 @@
   $("saveKeys").onclick = () => configure("save");
   $("probeKeys").onclick = () => configure("probe");
   $("clearKeys").onclick = () => review("清除服务内存中的密钥？已提交的委托仍有效。",false,()=>configure("clear"));
-  $("resetPaper").onclick = () => review("清空全部本地模拟持仓与挂单，重置为 "+$("capital").value+" USDT，"+$("paperLev").value+" 倍杠杆？",false,()=>configure("reset"));
+  $("resetPaper").onclick = () => review("清空共享本地模拟账户的全部持仓、挂单与成交记录，重置为 "+$("capital").value+" USDT，"+$("paperLev").value+" 倍杠杆？",false,()=>configure("reset"));
   function request(action,order_id="",description="") {
     if (busy) return;
     const instrument = pair.value.trim().toUpperCase();
@@ -203,23 +210,50 @@
       }
       const data = await send({...body,action:"account"});
       render(data,body.instrument);
-      report(receipt+(enabled ? "账户已刷新，委托前请核对环境和产品。" : "实盘只读，开启交易后请重新刷新。"));
+      report(receipt+(desk === "exchange" ? "账户已刷新 · 只读查询" : enabled ? "账户已刷新，委托前请核对环境和产品。" : "实盘只读，开启交易后请重新刷新。"));
     } catch(e) {
       report(receipt+e.message+(body.action === "account" || paper() ? "" : " 请先核对交易所订单，避免重复操作。"));
     } finally { lock(false); }
   }
   $("refreshOk").onclick = () => request("account");
   form.onsubmit = e => { e.preventDefault(); request("place"); };
-  reset();
-  $("tabs").addEventListener("click",e=>{
+  const desks = {
+    paper: ["本地模拟", "共享模拟账户 · 使用 OKX 公开行情撮合，与策略持仓独立，无需 API 密钥。"],
+    trade: ["手动交易", "仅执行手动委托。请先在交易所页配置密钥，核对环境与产品后刷新账户。"],
+    exchange: ["OKX 账户", "管理 API 连接，查询余额与持仓。请前往手动交易页下单或撤单。"]
+  };
+  // Keep account data and order review together while a request is outstanding.
+  $("tabs").addEventListener("click", e => {
     const tab = e.target.closest(".tab");
-    if (!tab) return;
-    if (tab.dataset.tab === "exchange") {
-      if (paper() && !enabled) request("account");
-    } else {
-      dismiss();
-      keys.forEach(x => x.value = "");
-      if (live()) { allow.checked = false; reset(); }
+    if (busy && tab && tab.dataset.tab !== desk) {
+      e.stopImmediatePropagation();
+      report("正在处理账户请求，请稍候再切换。");
     }
+  }, true);
+  $("tabs").addEventListener("click", e => {
+    const tab = e.target.closest(".tab");
+    if (!tab || tab.dataset.tab === desk) return;
+    dismiss();
+    keys.forEach(x => x.value = "");
+    allow.checked = false;
+    desk = tab.dataset.tab;
+    if (!desks[desk]) {
+      reset();
+      return;
+    }
+    $("tab-" + desk).append(root);
+    const local = desk === "paper", account = desk === "exchange";
+    paperOption.remove();
+    if (local) mode.add(paperOption);
+    mode.value = local ? "paper" : "demo";
+    mode.hidden = local;
+    $("connection").hidden = !account;
+    $("okKeys").open = account;
+    $("ordersPanel").hidden = $("ticketPanel").hidden = account;
+    [$("deskTitle").textContent, $("deskHint").textContent] = desks[desk];
+    reset();
+    if (local && pair.value.trim()) request("account");
+    else if (!local && !revision) report("请先在交易所页应用对应环境的 API 密钥。");
   });
+  reset();
 })();
