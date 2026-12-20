@@ -8,7 +8,8 @@ from functools import lru_cache
 
 import httpx
 from web.okx_network import okx_options
-from web.okx_auto import snapshot, instrument, SyncPending
+from web.okx_auto import snapshot, instrument, SyncPending, episode
+from web.okx_store import atomic
 from web.paper_risk import match, reserve_for, tier_for
 from uuid import uuid4
 from fastapi import HTTPException
@@ -58,10 +59,7 @@ def read():
 
 
 def save(book):
-    FILE.parent.mkdir(parents=True, exist_ok=True)
-    temp = FILE.with_suffix(".tmp")
-    temp.write_text(json.dumps(book, allow_nan=False), encoding="utf8")
-    temp.replace(FILE)
+    atomic(FILE, json.dumps(book, allow_nan=False).encode())
 
 
 def public(path):
@@ -151,7 +149,7 @@ def check_open(book, symbol, key, size, tick):
 def process(book, symbol, tick, incoming=None):
     if match(book, symbol, tick, incoming):
         if symbol == instrument and follower:
-            stop_follow("已停止 · 本地仓位触发强平，请核对成交记录")
+            stop_follow("已停止 · 本地仓位触发强平，请核对成交记录", book)
     if tick.get("warning"):
         warnings[symbol] = tick["warning"]
     else:
@@ -162,10 +160,14 @@ def available(book):
     return book["cash"] - sum(o["reserve"] for o in book["orders"])
 
 
-def stop_follow(message="已停止，已有持仓请手动处理"):
+def stop_follow(message="已停止，已有持仓请手动处理", book=None):
     global follower, follow_status
     follower = None
     follow_status = message
+    b = read() if book is None else book
+    b["follow"] = dict(enabled=False, reason=message)
+    if book is None:
+        save(b)
 
 
 def follow_step(engine, interval, previous, token):
@@ -228,33 +230,92 @@ def follow_step(engine, interval, previous, token):
             return 0
         if order in b["orders"]:
             raise HTTPException(409, "本地撮合未成交")
+        b["follow"] = dict(enabled=True, interval=interval, expected=desired, episode=episode(engine))
         save(b)
         follow_status = f"跟单中 · {order['side']} {size} 张 · 成交价 {price}"
         return desired
 
 
-def follow_loop(engine, interval, token, previous):
-    global follow_status
-    retries = 0
-    while follower is token:
-        time.sleep(1)
+def restore(engine):
+    global follower, follow_status
+    with lock:
+        if follower:
+            return
         try:
-            previous = follow_step(engine, interval, previous, token)
-            if retries:
-                with lock:
-                    if follower is token and "重试" in follow_status:
-                        follow_status = "已开启 · 等待策略空仓" if previous is None else "跟单中 · 行情已恢复"
-                retries = 0
+            state = read().get("follow", {})
+            if not state.get("enabled"):
+                follow_status = state.get("reason", "未开启")
+                return
+            if engine is None:
+                raise ValueError()
+            interval = state["interval"]
+            follow_status = "已开启 · 等待恢复核对"
+            follower = object()
+            threading.Thread(target=follow_loop, args=(engine, interval, follower, None, True), daemon=True).start()
+        except Exception:
+            follower = None
+            follow_status = "恢复失败，请检查本地账本和单市场配置"
+
+
+def reconcile(engine, interval, token):
+    global follow_status
+    current, desired = snapshot(engine, local=True)
+    with lock:
+        if follower is not token:
+            return None
+        book = read()
+        state = book["follow"]
+        expected = state["expected"] or 0
+        held = {k: p["pos"] for k,p in book["positions"].items() if k.startswith(instrument+" ")}
+        key = instrument + (" 多" if expected > 0 else " 空")
+        wanted = {key: abs(expected)/100} if expected else {}
+        if (not state["enabled"] or book.get("paused") or current != interval or interval != state["interval"]
+                or held != wanted or any(o["instId"] == instrument for o in book["orders"])
+                or (expected and (desired != expected or not state.get("episode")
+                                  or episode(engine) != state["episode"]))):
+            raise HTTPException(409, "重连核对失败，策略、本地仓位或委托不一致")
+        if not expected and desired:
+            follow_status = "已恢复 · 等待策略空仓，再跟下一笔新仓"
+            return None
+        follow_status = "已恢复 · 仓位和委托已核对"
+        return expected
+
+
+def follow_loop(engine, interval, token, previous, recovering=False):
+    global follow_status
+    delay = 1
+    disconnected = False
+    while follower is token:
+        time.sleep(delay)
+        if follower is not token:
+            return
+        try:
+            if recovering:
+                if disconnected:
+                    market(instrument)
+                previous = reconcile(engine, interval, token)
+                recovering = disconnected = False
+            else:
+                snapshot(engine, local=True)
+                previous = follow_step(engine, interval, previous, token)
+            delay = 1
         except Exception as exc:
             with lock:
-                if follower is token:
-                    reason = exc.detail if isinstance(exc, HTTPException) else "状态异常"
-                    if isinstance(exc, HTTPException) and exc.status_code == 502 and retries < 3:
-                        retries += 1
-                        follow_status = f"跟单中 · {reason}，重试 {retries}/3"
-                        continue
+                if follower is not token:
+                    return
+                reason = exc.detail if isinstance(exc, HTTPException) else "状态异常"
+                if isinstance(exc, SyncPending):
+                    recovering = recovering or exc.reconnect
+                    follow_status = "已开启 · 等待同步 · " + reason
+                    delay = 2
+                    disconnected = False
+                elif isinstance(exc, HTTPException) and exc.status_code == 502:
+                    recovering = disconnected = True
+                    delay = min(30, 2*delay)
+                    follow_status = f"已开启 · {reason}，{delay} 秒后重连核对"
+                else:
                     stop_follow(f"已停止 · {reason}，请核对本地持仓")
-            return
+                    return
 
 
 def paper(a, oid, engine=None):
@@ -287,16 +348,18 @@ def paper(a, oid, engine=None):
                 if (any(k.startswith(instrument + " ") for k in b["positions"])
                         or any(o["instId"] == instrument for o in b["orders"])):
                     raise HTTPException(409, "本地 BTC 永续仍有持仓或挂单，请先处理本地仓位和挂单")
-                follower = object()
                 initial = None if pending or held else 0
+                b["follow"] = dict(enabled=True, interval=interval, expected=initial, episode=None)
+                save(b)
+                follower = object()
                 follow_status = pending or ("已开启 · 等待策略空仓，再跟下一笔新仓" if initial is None
                                             else f"跟单中 · BTCUSDT {interval} · 等待新仓")
                 threading.Thread(target=follow_loop, args=(engine, interval, follower, initial), daemon=True).start()
             elif a.action in ("pause", "resume"):
                 b["paused"] = a.action == "pause"
-                save(b)
                 if b["paused"]:
-                    stop_follow()
+                    stop_follow(book=b)
+                save(b)
             elif a.action == "stop":
                 stop_follow()
             return dict(running=bool(follower), status=follow_status, paused=b.get("paused", False))

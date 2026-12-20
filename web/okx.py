@@ -16,7 +16,7 @@ from uuid import uuid4
 
 import httpx
 from web.okx_network import okx_options
-from web import okx_auto
+from web import okx_auto, okx_store
 from web.okx_vault import vault
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
@@ -26,12 +26,33 @@ router = APIRouter(prefix="/api/okx")
 
 guard = threading.Lock()
 sessions = {}
+stored = {}
+store_errors = set()
+
+
+def restore_service(engine):
+    with guard:
+        try:
+            okx_store.verify_storage()
+        except Exception:
+            store_errors.update(("live", "demo"))
+            return
+        for mode in ("live", "demo"):
+            try:
+                record = okx_store.load(mode)
+                if record:
+                    stored[mode] = record["token"]
+                    sessions[mode] = (tuple(record["keys"]), uuid4().hex)
+            except Exception:
+                store_errors.add(mode)
+        okx_auto.restore(engine, exchange, guard, "demo" in stored)
 
 
 class Action(BaseModel):
     mode: Literal["demo", "live", "paper"]
     action: Literal["account", "place", "cancel", "reset", "save", "clear", "probe",
-                    "unlock", "start", "stop", "status", "pause", "resume"]
+                    "unlock", "start", "stop", "status", "pause", "resume", "storage"]
+    persist: bool = False
     password: str = Field(default="", max_length=256)
     token: str = Field(default="", max_length=4096)
     keys: list[str] | None = None
@@ -168,6 +189,12 @@ def private_action(a, engine=None):
     if a.mode not in ("live", "demo"):
         raise HTTPException(400, "本地模拟不使用 OKX 密钥")
     credentials, revision = sessions.get(a.mode, ((), ""))
+    if a.action == "storage":
+        return {"saved": a.mode in stored, "error": a.mode in store_errors,
+                "authorized": bool(credentials and revision == a.revision),
+                "following": a.mode == "demo" and bool(okx_auto.binding)}
+    if a.mode in store_errors:
+        raise HTTPException(503, "NAS 密钥文件无法解密，请检查主密钥与权限，未覆盖原文件")
     if a.mode == "live" and a.action in ("start", "stop", "status"):
         raise HTTPException(403, "实盘不支持自动跟单")
     if a.action not in ("save", "unlock") and (not credentials or not hmac.compare_digest(
@@ -175,35 +202,58 @@ def private_action(a, engine=None):
         raise HTTPException(403, "请在当前标签页配置 API，或重新应用密钥")
     if a.action in ("save", "clear", "unlock"):
         keys = tuple(x.strip() for x in a.keys or [])
+        if a.mode in stored and a.action == "save" and revision != a.revision:
+            raise HTTPException(403, "请先用口令解锁 NAS 密钥，再更换")
         if a.action == "unlock":
-            keys = vault(a.password, token=a.token)
+            token = stored.get(a.mode) or a.token
+            if not token:
+                raise HTTPException(400, "当前环境没有加密副本")
+            keys = vault(a.password, token=token)
             if len(keys) == 4:
                 env, *items = keys
                 if env != a.mode:
                     raise HTTPException(400, "加密副本属于另一环境")
                 keys = tuple(items)
-        if a.mode == "demo" and okx_auto.binding and (keys != credentials or a.action == "clear"):
+        if a.mode == "demo" and (okx_auto.binding or okx_auto.journal is not None) and (keys != credentials or a.action == "clear"):
             raise HTTPException(409, "请先停止官方模拟跟单再更换密钥")
         if a.action != "clear" and (len(keys) != 3 or not all(
                 x and x.isascii() and x.isprintable() and len(x) <= 256 for x in keys)):
             raise HTTPException(400, "请完整填写三项密钥")
+        persist = a.persist or a.mode in stored
+        if persist and a.action == "save" and a.password in keys:
+            raise HTTPException(400, "请使用独立的 NAS 管理口令")
+        if persist and a.action != "clear" and len(a.password) < 12:
+            raise HTTPException(400, "NAS 加密保存需要至少 12 位独立管理口令")
         token = vault(a.password, keys=(a.mode, *keys)) if a.action != "clear" and a.password else ""
-        if a.mode == "demo" and not okx_auto.binding:
+        if persist:
+            try:
+                if a.action == "clear":
+                    okx_store.remove(a.mode)
+                    stored.pop(a.mode, None)
+                elif a.action == "save" or a.mode not in stored:
+                    okx_store.write(a.mode, {"keys": keys, "token": token})
+                    stored[a.mode] = token
+            except Exception:
+                raise HTTPException(503, "NAS 加密存储失败，请检查目录权限或主密钥") from None
+        if a.mode == "demo" and not okx_auto.binding and okx_auto.journal is None:
             okx_auto.stop("未开启")
         credentials = keys if a.action != "clear" else ()
         revision = uuid4().hex
         sessions[a.mode] = credentials, revision
-        return {"configured": bool(credentials), "revision": revision if credentials else "", "token": token}
+        return {"configured": bool(credentials), "revision": revision if credentials else "",
+                "token": "" if persist else token, "saved": a.mode in stored}
 
     if a.action in ("start", "stop", "status"):
         if a.action == "start":
+            if a.mode not in stored:
+                raise HTTPException(409, "请先将官方模拟密钥加密保存到 NAS")
             if a.mode != "demo" or a.instrument != okx_auto.instrument or engine is None:
                 raise HTTPException(409, "仅支持单市场 BTC-USDT-SWAP 官方模拟")
-            okx_auto.start(engine, exchange, guard)
+            okx_auto.start(engine, exchange, guard, durable=True)
         elif a.action == "stop":
             okx_auto.stop()
         return {"status": okx_auto.status, "running": bool(okx_auto.binding)}
-    if okx_auto.binding and a.mode == "demo" and a.action in ("place", "cancel"):
+    if (okx_auto.binding or okx_auto.journal is not None) and a.mode == "demo" and a.action in ("place", "cancel"):
         raise HTTPException(409, "请先停止模拟跟单")
 
     if a.action == "probe":

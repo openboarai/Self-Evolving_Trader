@@ -23,13 +23,24 @@
   let busy = false, enabled = false, pending = null;
   const session = env => sessionStorage.getItem("okxSession."+env) || "";
   const vaultKey = env => "okxVault."+env;
-  function showKeys() {
+  let storageVersion = 0;
+  async function showKeys() {
+    const env = mode.value, version = ++storageVersion;
     $("keyTitle").textContent = label(mode)+" · API 连接与权限";
-    $("keyState").textContent = ["demo","live"].map(env =>
-      (env === "demo" ? "模拟" : "实盘") + (localStorage.getItem(vaultKey(env)) ? "已加密保存" : "无加密副本")
-    ).join(" ｜ ");
-    $("legacyKeys").hidden = !localStorage.getItem("okxVault");
+    $("legacyKeys").hidden = true;
     $("demoFollow").hidden = live();
+    $("keyState").textContent = "正在检查 NAS 存储…";
+    try {
+      const state = await send({mode:env,action:"storage",instrument:"BTC-USDT"});
+      if (version !== storageVersion || mode.value !== env) return;
+      const legacy = localStorage.getItem(vaultKey(env));
+      $("keyState").textContent = state.error ? "NAS 密钥存储不可用，请检查主密钥与目录权限" :
+        state.saved ? "NAS 已加密保存 · "+(state.authorized ? "当前页面已解锁" : "输入管理口令解锁网页操作") :
+        legacy ? "检测到浏览器副本 · 输入旧口令并解锁即可迁移" : "NAS 尚未保存此环境的密钥";
+      $("legacyKeys").hidden = state.saved || !localStorage.getItem("okxVault");
+      if (!state.authorized && env === "demo") $("autoState").textContent = state.following ?
+        "后台跟单已开启 · 解锁查看详情" : "跟单未运行 · 解锁查看详情";
+    } catch { $("keyState").textContent = "无法读取 NAS 存储状态"; }
   }
   function report(message) { status.textContent = message; }
   function lock(value) {
@@ -109,7 +120,7 @@
     keys.forEach(x => x.value = "");
     $("vaultPassword").value = "";
     allow.checked = false; reset(); showKeys();
-    if (paper() || session(mode.value)) request("account"); else report("请先在交易所页应用对应环境的 API 密钥。"); };
+    if (paper() || session(mode.value)) request("account"); else report("请在交易所页保存或解锁当前环境的密钥。"); };
   pair.oninput = allow.onchange = $("maxOrder").oninput = $("maxLev").oninput = reset;
   function row(id,text) {
     const div = document.createElement("div");
@@ -190,13 +201,13 @@
   async function configure(action, legacy=false) {
     if (busy) return;
     const env = mode.value;
-    const body = {action,mode:env,instrument:"BTC-USDT"};
+    const body = {action,mode:env,instrument:"BTC-USDT",persist:env !== "paper"};
     if (action === "save") body.keys = keys.map(x => x.value);
     if (["save","unlock"].includes(action)) body.password = $("vaultPassword").value;
     $("vaultPassword").value = "";
     if (action === "unlock") {
       body.token = localStorage.getItem(legacy ? "okxVault" : vaultKey(env));
-      if (!body.token) return report("当前环境没有加密副本");
+      body.token ||= "";
     }
     if (action === "reset") Object.assign(body,{instrument:pair.value.trim().toUpperCase(),capital:+$("capital").value,leverage:+$("paperLev").value});
     keys.forEach(x => x.value = "");
@@ -208,9 +219,9 @@
       const result = await send(body);
       if (["save","unlock","clear"].includes(action)) {
         sessionStorage.setItem("okxSession."+env,result.revision);
-        if (result.token) localStorage.setItem(vaultKey(env),result.token);
+        if (result.saved) localStorage.removeItem(vaultKey(env));
         if (action === "clear") localStorage.removeItem(vaultKey(env));
-        if (legacy && result.token) localStorage.removeItem("okxVault");
+        if (legacy && result.saved) localStorage.removeItem("okxVault");
         if (env === "demo") $("autoState").textContent = result.revision ? "正在读取跟单状态…" : "等待连接";
         showKeys();
       }
@@ -218,7 +229,7 @@
         render(await send({...body,action:"account"}),pair.value);
       }
       report(action === "probe" ? label(mode)+" · "+result.message :
-        {save:result.token ? "密钥已应用并在此浏览器加密保存" : "密钥仅在内存中生效",unlock:"已解锁，请刷新账户",clear:"密钥已清除",reset:"本地模拟已重置"}[action]);
+        {save:"已加密保存至 NAS，请检测当前环境",unlock:"NAS 密钥已解锁，请刷新账户",clear:"密钥已清除",reset:"本地模拟已重置"}[action]);
     } catch(e) { report(e.message); } finally { lock(false); }
   }
   $("saveKeys").onclick = () => configure("save");
@@ -227,9 +238,9 @@
   $("demoKeys").onclick = () => { mode.value="demo"; mode.onchange(); };
   $("liveKeys").onclick = () => { mode.value="live"; mode.onchange(); };
   $("legacyKeys").onclick = () => review("确认旧密钥属于"+label(mode)+"？导入会覆盖该环境副本并移除旧版副本。",false,()=>configure("unlock",true));
-  $("clearKeys").onclick = () => review("仅清除"+label(mode)+"的密钥和此浏览器副本？已有委托和仓位仍有效。",false,()=>{
+  $("clearKeys").onclick = () => review("删除 NAS 上"+label(mode)+"的密钥和本浏览器副本？已有委托和仓位仍有效。",false,()=>{
     if (session(mode.value)) configure("clear");
-    else { localStorage.removeItem(vaultKey(mode.value)); showKeys(); report("已删除当前环境的浏览器副本"); }
+    else report("请先解锁对应环境再清除密钥");
   });
   let checking = false;
   async function follow(action) {
@@ -397,7 +408,7 @@
     reset();
     if (local) paperControl("status");
     if (local && pair.value.trim()) request("account");
-    else if (!local && !session(mode.value)) report("请先在交易所页应用对应环境的 API 密钥。");
+    else if (!local && !session(mode.value)) report("请在交易所页保存或解锁当前环境的密钥。");
   });
   product.value = "swap";
   pair.value = "BTC-USDT-SWAP";

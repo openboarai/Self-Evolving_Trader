@@ -46,7 +46,11 @@ else:
 @app.on_event("startup")
 def _start():
     import threading
-    from web.paper import monitor
+    from web.paper import monitor, restore
+    from web.okx import restore_service
+    active = getattr(app.state, "okx_engine", None)
+    restore_service(active)
+    restore(active)
     threading.Thread(target=monitor, daemon=True).start()
     threading.Thread(target=(manager or engine).start, daemon=True).start()
 
@@ -100,7 +104,7 @@ def focus():
     html = html.replace("<!-- focus-nav -->", '<button class="tab" data-tab="exchange">交易所</button>')
     html = html.replace("<!-- focus-page -->", (STATIC / "exchange.html").read_text(encoding="utf-8"))
     html = html.replace("</head>", '<link rel="stylesheet" href="/static/exchange.css?v=1"></head>')
-    html = html.replace("</body>", '<script src="/static/okx.js?v=4"></script></body>')
+    html = html.replace("</body>", '<script src="/static/okx.js?v=5"></script></body>')
     return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
 
